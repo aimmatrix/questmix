@@ -1,0 +1,26 @@
+{
+  // IDE/editor config for the client subtree. The build + `pnpm check` use the
+  // root ../tsconfig.json; this exists so an editor rooted at client/ resolves
+  // the "@/" and "@shared/" path aliases and the React 17+ automatic JSX runtime
+  // (so components need no `import React`). Mirrors the root compiler options.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@shared/*": ["../shared/*"]
+    }
+  },
+  "include": ["src", "../shared"]
+}
