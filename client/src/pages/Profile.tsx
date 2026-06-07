@@ -126,12 +126,28 @@ export default function Profile() {
   }, []);
 
   useEffect(() => {
-    const sync = () =>
-      setSpotifyConnected(localStorage.getItem(SPOTIFY_STORAGE_KEY) === "connected");
+    let cancelled = false;
+    const sync = () => {
+      if (localStorage.getItem(SPOTIFY_STORAGE_KEY) !== "connected") {
+        setSpotifyConnected(false);
+        return;
+      }
+
+      void ensureSpotifyAccessToken().then((token) => {
+        if (cancelled) return;
+        if (token) {
+          setSpotifyConnected(true);
+          return;
+        }
+        localStorage.removeItem(SPOTIFY_STORAGE_KEY);
+        setSpotifyConnected(false);
+      });
+    };
     sync();
     window.addEventListener("storage", sync);
     window.addEventListener("questmix-spotify-change", sync);
     return () => {
+      cancelled = true;
       window.removeEventListener("storage", sync);
       window.removeEventListener("questmix-spotify-change", sync);
     };

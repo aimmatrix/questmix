@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import VSScreen from "@/components/VSScreen";
 import AvailabilityHeatmap from "@/components/AvailabilityHeatmap";
 import {
+  acceptChallenge,
   getChallenges,
   getChallengeHistory,
   findOpponents,
@@ -235,7 +236,7 @@ export default function ChallengePage() {
       const wait = Math.max(0, 2000 - elapsed);
       window.setTimeout(() => {
         setOpponent(rival);
-        setChallengeId(`ch-${rival.id}`);
+        setChallengeId(rival.id);
         setPhase("vs");
       }, wait);
     } catch {
@@ -244,10 +245,20 @@ export default function ChallengePage() {
     }
   };
 
-  const handleDismissVS = (): void => {
-    if (challengeId) {
-      sessionStorage.setItem("questmix_challenge_id", challengeId);
+  const handleDismissVS = async (): Promise<void> => {
+    if (!challengeId) {
+      toast.error("Failed to accept challenge");
+      throw new Error("No challenge selected");
     }
+
+    try {
+      const { challenge } = await acceptChallenge(challengeId);
+      sessionStorage.setItem("questmix_challenge_id", challenge.id);
+    } catch (err) {
+      toast.error("Failed to accept challenge");
+      throw err;
+    }
+
     setPhase("idle");
     toast.success("Challenge accepted! Good luck!");
   };

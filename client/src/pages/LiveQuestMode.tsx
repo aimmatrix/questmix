@@ -5,9 +5,19 @@ import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import SpotifyQuestPlayer from "@/components/SpotifyQuestPlayer";
-import { getTeam, getQuests, createPost } from "@/lib/api";
+import {
+  acceptChallenge,
+  getChallengeStatus,
+  getTeam,
+  getQuests,
+  createPost,
+} from "@/lib/api";
 import { CURRENT_TEAM } from "@/lib/data";
 import type { LiveParticipant, LiveQuestItem } from "@/lib/data";
+import {
+  participantsFromChallenge,
+  resolveLiveSessionSource,
+} from "@/lib/liveQuestSession";
 
 const SESSION_DURATION = 45;
 const DEFAULT_USER_ID = "u1";
@@ -53,27 +63,43 @@ export default function LiveQuestMode() {
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
     const storedChallenge = sessionStorage.getItem("questmix_challenge_id");
-    const teamId =
-      params.get("challengeId")?.replace(/^ch-/, "") ??
-      storedChallenge?.replace(/^ch-/, "") ??
-      CURRENT_TEAM.id;
+    const source = resolveLiveSessionSource(
+      window.location.search,
+      storedChallenge,
+      CURRENT_TEAM.id,
+    );
 
     const load = async () => {
       setLoading(true);
       try {
-        const [team, apiQuests] = await Promise.all([
-          getTeam(teamId),
+        const [session, apiQuests] = await Promise.all([
+          source.kind === "team"
+            ? getTeam(source.id).then((team) => ({
+                name: `${team.name} · Saturday Sprint`,
+                participants: team.members.map((m) => ({
+                  id: m.id,
+                  name: m.name,
+                  avatar: m.avatar,
+                  score: 0,
+                })),
+              }))
+            : source.kind === "challenge"
+              ? getChallengeStatus(source.id).then((challenge) => ({
+                  name: `${challenge.challenger.name} vs ${challenge.opponent.name} · ${challenge.questTitle}`,
+                  participants: participantsFromChallenge(challenge),
+                }))
+              : acceptChallenge(source.id).then(({ challenge }) => {
+                  sessionStorage.setItem("questmix_challenge_id", challenge.id);
+                  return {
+                    name: `${challenge.challenger.name} vs ${challenge.opponent.name} · ${challenge.questTitle}`,
+                    participants: participantsFromChallenge(challenge),
+                  };
+                }),
           getQuests({ status: "available" }),
         ]);
-        setSessionName(`${team.name} · Saturday Sprint`);
-        const mappedParticipants: LiveParticipant[] = team.members.map((m) => ({
-          id: m.id,
-          name: m.name,
-          avatar: m.avatar,
-          score: 0,
-        }));
+        setSessionName(session.name);
+        const mappedParticipants: LiveParticipant[] = session.participants;
         setParticipants(mappedParticipants);
         setInitialRanks(
           Object.fromEntries(mappedParticipants.map((p, i) => [p.id, i + 1]))

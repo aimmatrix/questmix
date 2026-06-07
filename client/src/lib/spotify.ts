@@ -1,6 +1,7 @@
 export const SPOTIFY_TOKEN_KEY = "spotify_access_token";
 export const SPOTIFY_TOKEN_EXPIRY_KEY = "spotify_token_expiry";
 export const SPOTIFY_REFRESH_TOKEN_KEY = "spotify_refresh_token";
+export const SPOTIFY_TOKEN_SCOPE_KEY = "spotify_token_scope";
 export const SPOTIFY_CODE_VERIFIER_KEY = "spotify_code_verifier";
 export const SPOTIFY_STATE_KEY = "spotify_oauth_state";
 export const SPOTIFY_SHOW_PICKER_KEY = "questmix_spotify_show_picker";
@@ -124,7 +125,7 @@ export function isSpotifyRedirectOriginValid(): boolean {
   return isOriginValidForSpotify(window.location.origin);
 }
 
-export const SPOTIFY_SCOPES = [
+const SPOTIFY_REQUIRED_SCOPES = [
   "streaming",
   "user-read-email",
   "user-read-private",
@@ -135,7 +136,9 @@ export const SPOTIFY_SCOPES = [
   // before this scope existed returns 403 from /v1/me/tracks, which the player
   // treats as "reconnect needed".
   "user-library-read",
-].join(" ");
+];
+
+export const SPOTIFY_SCOPES = SPOTIFY_REQUIRED_SCOPES.join(" ");
 
 interface SpotifyTokenResponse {
   access_token: string;
@@ -167,9 +170,19 @@ export function clearSpotifyTokens(): void {
   localStorage.removeItem(SPOTIFY_TOKEN_KEY);
   localStorage.removeItem(SPOTIFY_TOKEN_EXPIRY_KEY);
   localStorage.removeItem(SPOTIFY_REFRESH_TOKEN_KEY);
+  localStorage.removeItem(SPOTIFY_TOKEN_SCOPE_KEY);
 }
 
-export function saveTokenResponse(data: SpotifyTokenResponse): void {
+export function spotifyScopesSatisfyRequired(scope: string | null | undefined): boolean {
+  if (!scope) return false;
+  const granted = new Set(scope.split(/\s+/).filter(Boolean));
+  return SPOTIFY_REQUIRED_SCOPES.every((required) => granted.has(required));
+}
+
+export function saveTokenResponse(
+  data: SpotifyTokenResponse,
+  fallbackScope?: string
+): void {
   localStorage.setItem(SPOTIFY_TOKEN_KEY, data.access_token);
   localStorage.setItem(
     SPOTIFY_TOKEN_EXPIRY_KEY,
@@ -177,6 +190,10 @@ export function saveTokenResponse(data: SpotifyTokenResponse): void {
   );
   if (data.refresh_token) {
     localStorage.setItem(SPOTIFY_REFRESH_TOKEN_KEY, data.refresh_token);
+  }
+  const scope = data.scope ?? fallbackScope;
+  if (scope) {
+    localStorage.setItem(SPOTIFY_TOKEN_SCOPE_KEY, scope);
   }
 }
 
@@ -198,6 +215,9 @@ export function getValidAccessToken(): string | null {
   const expiry = localStorage.getItem(SPOTIFY_TOKEN_EXPIRY_KEY);
   if (!token || !expiry) return null;
   if (Date.now() >= Number(expiry) - TOKEN_EXPIRY_SKEW_MS) return null;
+  if (!spotifyScopesSatisfyRequired(localStorage.getItem(SPOTIFY_TOKEN_SCOPE_KEY))) {
+    return null;
+  }
   return token;
 }
 
@@ -229,6 +249,10 @@ export async function refreshSpotifyAccessToken(): Promise<string | null> {
 
   const data = (await response.json()) as SpotifyTokenResponse;
   saveTokenResponse(data);
+  if (!spotifyScopesSatisfyRequired(localStorage.getItem(SPOTIFY_TOKEN_SCOPE_KEY))) {
+    clearSpotifyTokens();
+    return null;
+  }
   return data.access_token;
 }
 

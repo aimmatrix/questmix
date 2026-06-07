@@ -6,6 +6,7 @@ import {
   saveTokenResponse,
   SPOTIFY_CODE_VERIFIER_KEY,
   SPOTIFY_OAUTH_RETURN_KEY,
+  SPOTIFY_SCOPES,
   SPOTIFY_SHOW_PICKER_KEY,
   SPOTIFY_STATE_KEY,
 } from "@/lib/spotify";
@@ -76,7 +77,7 @@ export default function SpotifyCallback() {
       try {
         setMessage("Finishing Spotify connection...");
         const tokens = await exchangeCodeForToken(code, codeVerifier);
-        saveTokenResponse(tokens);
+        saveTokenResponse(tokens, SPOTIFY_SCOPES);
         localStorage.setItem(STORAGE_KEY, "connected");
         sessionStorage.setItem(SPOTIFY_SHOW_PICKER_KEY, "1");
         window.dispatchEvent(new Event("questmix-spotify-change"));

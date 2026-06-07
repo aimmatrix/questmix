@@ -10,6 +10,7 @@ import {
   loopbackEquivalent,
   isOriginValidForSpotify,
   redirectUriForOrigin,
+  spotifyScopesSatisfyRequired,
 } from "./spotify";
 
 describe("Spotify redirect URI helpers", () => {
@@ -43,5 +44,19 @@ describe("Spotify redirect URI helpers", () => {
     expect(isOriginValidForSpotify("https://app.example.com")).toBe(true);
     expect(isOriginValidForSpotify("http://192.168.1.5:3000")).toBe(false);
     expect(isOriginValidForSpotify("garbage")).toBe(false);
+  });
+
+  it("rejects stale tokens missing the Liked Songs scope", () => {
+    expect(
+      spotifyScopesSatisfyRequired(
+        "streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state user-library-read",
+      ),
+    ).toBe(true);
+    expect(
+      spotifyScopesSatisfyRequired(
+        "streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state",
+      ),
+    ).toBe(false);
+    expect(spotifyScopesSatisfyRequired(null)).toBe(false);
   });
 });

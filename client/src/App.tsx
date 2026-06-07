@@ -86,20 +86,16 @@ function App() {
             {/* Background branding for desktop view */}
             <div className="hidden md:flex absolute inset-0 pointer-events-none z-0 overflow-hidden">
               {/* Background gradient/glow */}
-              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-qm-green/10 via-background/5 to-background"></div>
+              <div className="absolute inset-0 bg-gray-900"></div>
               
-              {/* Zymix x QuestMix Logo */}
-              <div className="absolute top-16 left-16 xl:top-24 xl:left-24 flex flex-col items-start gap-2 opacity-90">
-                <span className="text-white drop-shadow-2xl font-sans tracking-widest text-6xl lg:text-7xl font-black">ZYMIX</span>
-                <div className="flex items-center gap-4 ml-4">
-                  <span className="text-muted-foreground/40 text-4xl font-light">x</span>
-                  <span className="font-['Permanent_Marker'] text-qm-green transform -rotate-3 drop-shadow-[0_0_25px_rgba(34,197,94,0.4)] text-7xl lg:text-8xl">QuestMix</span>
-                </div>
+              {/* Zymix Logo (Left) */}
+              <div className="absolute left-8 lg:left-16 xl:left-32 top-1/2 -translate-y-1/2 opacity-80">
+                <span className="text-white drop-shadow-2xl font-sans tracking-widest text-6xl lg:text-8xl font-black">ZYMIX</span>
               </div>
-              
-              {/* Decorative elements */}
-              <div className="absolute bottom-24 right-24 opacity-20 transform rotate-12">
-                <span className="font-['Permanent_Marker'] text-qm-violet text-9xl">QM</span>
+
+              {/* QuestMix Logo (Right) */}
+              <div className="absolute right-8 lg:right-16 xl:right-32 top-1/2 -translate-y-1/2 opacity-80">
+                <span className="font-['Permanent_Marker'] text-qm-green transform -rotate-3 drop-shadow-[0_0_25px_rgba(34,197,94,0.4)] text-6xl lg:text-8xl inline-block">QuestMix</span>
               </div>
             </div>
 

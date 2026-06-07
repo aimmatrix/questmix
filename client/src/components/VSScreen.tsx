@@ -6,7 +6,7 @@ import type { ChallengeGroup, ChallengeMember } from "@shared/schema";
 interface VSScreenProps {
   challenger: ChallengeGroup;
   opponent: ChallengeGroup;
-  onDismiss: () => void;
+  onDismiss: () => void | Promise<void>;
 }
 
 /**
@@ -63,8 +63,8 @@ export default function VSScreen({
     return () => window.clearTimeout(t);
   }, []);
 
-  const handleStart = () => {
-    onDismiss();
+  const handleStart = async () => {
+    await onDismiss();
     setLocation("/live-quest");
   };
 
@@ -155,7 +155,7 @@ export default function VSScreen({
             initial={{ scale: 0.9, opacity: 0, y: 8 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             transition={{ duration: 0.25, ease: "easeOut" }}
-            onClick={handleStart}
+            onClick={() => void handleStart()}
             className="absolute bottom-24 rounded-full bg-[#22C55E] px-10 py-3.5 text-base font-bold text-white shadow-[0_0_24px_rgba(34,197,94,0.5)] active:scale-[0.97]"
           >
             Let&apos;s Go!

@@ -68,4 +68,54 @@ async function runsVisionWithGlmApiKey() {
   }
 }
 
+async function rejectsMismatchedTheme() {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = { ...process.env };
+
+  process.env.GLM_API_KEY = "test-glm-key";
+  delete process.env.AI_API_KEY;
+  delete process.env.ZAI_API_KEY;
+  delete process.env.ZHIPU_API_KEY;
+  delete process.env.ZHIPUAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                valid: false,
+                confidence: 18,
+                reason: "The image shows a pizza, not Tower Bridge or an explore landmark.",
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )) as typeof fetch;
+
+  try {
+    const result = await validateProof({
+      quest,
+      imageDataUrl: "data:image/png;base64,BBBB",
+    });
+
+    assert.equal(result.source, "ai");
+    assert.equal(result.valid, false);
+    assert.equal(result.confidence, 18);
+    assert.match(result.reason, /pizza|theme|Tower Bridge/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env = originalEnv;
+  }
+}
+
 await runsVisionWithGlmApiKey();
+await rejectsMismatchedTheme();

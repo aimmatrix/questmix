@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Award } from "lucide-react";
+import { useLocation } from "wouter";
 import { toast } from "sonner";
 import {
   getIndividualLeaderboard,
@@ -22,14 +23,20 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "communities", label: "Communities" },
 ];
 
-const MEDALS = ["🥇", "🥈", "🥉"];
 const CURRENT_USER_ID = "u1";
 
-// A flattened row shape every tab maps into, so the podium + list render once.
+const SPARKLES = [
+  { top: "20%", left: "10%", size: 4, delay: "0s" },
+  { top: "40%", left: "85%", size: 8, delay: "1s" },
+  { top: "70%", left: "20%", size: 6, delay: "2s" },
+  { top: "15%", left: "60%", size: 4, delay: "0.5s" },
+  { top: "55%", left: "45%", size: 4, delay: "1.5s" },
+];
+
 interface Row {
   id: string;
   rank: number;
-  avatar: string; // emoji
+  avatar: string;
   name: string;
   subtitle?: string;
   score: number;
@@ -40,17 +47,35 @@ interface Row {
 
 const isUrl = (avatar: string) => /^https?:\/\//.test(avatar);
 
-function Avatar({ avatar, size }: { avatar: string; size: number }) {
-  const cls =
-    "rounded-full bg-[#F5F5F7] flex items-center justify-center overflow-hidden";
-  const style = { width: size, height: size, fontSize: size * 0.5 };
+function formatScore(score: number) {
+  return score.toLocaleString();
+}
+
+function Avatar({
+  avatar,
+  size,
+  borderClass,
+}: {
+  avatar: string;
+  size: number;
+  borderClass?: string;
+}) {
+  const cls = [
+    "rounded-full bg-[#dce5d9] flex items-center justify-center overflow-hidden shrink-0",
+    borderClass,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const style = { width: size, height: size, fontSize: size * 0.45 };
+
   if (isUrl(avatar)) {
     return (
       <div className={cls} style={style}>
-        <img src={avatar} alt="" className="w-full h-full object-cover" />
+        <img src={avatar} alt="" className="h-full w-full object-cover" />
       </div>
     );
   }
+
   return (
     <div className={cls} style={style}>
       <span>{avatar}</span>
@@ -58,7 +83,29 @@ function Avatar({ avatar, size }: { avatar: string; size: number }) {
   );
 }
 
+function PodiumSparkles() {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-0">
+      {SPARKLES.map((s, i) => (
+        <div
+          key={i}
+          className="absolute animate-[leaderboard-float_4s_ease-in-out_infinite] rounded-full bg-[#22C55E]"
+          style={{
+            top: s.top,
+            left: s.left,
+            width: s.size,
+            height: s.size,
+            opacity: 0.3,
+            animationDelay: s.delay,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function Leaderboard() {
+  const [, setLocation] = useLocation();
   const [tab, setTab] = useState<Tab>("people");
 
   const [people, setPeople] = useState<LeaderboardEntry[]>([]);
@@ -90,73 +137,74 @@ export default function Leaderboard() {
     };
   }, []);
 
-  // Map each tab's data into the shared Row shape (already ranked by the API).
-  const rows: Row[] =
-    tab === "people"
-      ? people.map((u) => ({
-          id: u.id,
-          rank: u.rank,
-          avatar: u.avatar,
-          name: u.name,
-          subtitle: u.handle,
-          score: u.score,
-          isCurrentUser: u.id === CURRENT_USER_ID,
-          isDailyWinner: u.isDailyWinner,
-        }))
-      : tab === "teams"
-        ? teams.map((t) => ({
-            id: t.id,
-            rank: t.rank,
-            avatar: "👥",
-            name: t.name,
-            subtitle: `${t.members.length} members`,
-            score: t.totalScore,
-            streak: t.streak,
-          }))
-        : communities.map((c) => ({
-            id: c.id,
-            rank: c.rank,
-            avatar: c.avatar || "🌐",
-            name: c.name,
-            subtitle: `${c.memberCount.toLocaleString()} members`,
-            score: c.totalScore,
-          }));
+  const rows: Row[] = useMemo(() => {
+    if (tab === "people") {
+      return people.map((u) => ({
+        id: u.id,
+        rank: u.rank,
+        avatar: u.avatar,
+        name: u.name,
+        subtitle: u.handle,
+        score: u.score,
+        isCurrentUser: u.id === CURRENT_USER_ID,
+        isDailyWinner: u.isDailyWinner,
+      }));
+    }
+    if (tab === "teams") {
+      return teams.map((t) => ({
+        id: t.id,
+        rank: t.rank,
+        avatar: "👥",
+        name: t.name,
+        subtitle: `${t.members.length} members`,
+        score: t.totalScore,
+        streak: t.streak,
+      }));
+    }
+    return communities.map((c) => ({
+      id: c.id,
+      rank: c.rank,
+      avatar: c.avatar || "🌐",
+      name: c.name,
+      subtitle: `${c.memberCount.toLocaleString()} members`,
+      score: c.totalScore,
+    }));
+  }, [tab, people, teams, communities]);
 
   const sorted = [...rows].sort((a, b) => a.rank - b.rank);
   const podium = sorted.slice(0, 3);
   const rest = sorted.slice(3);
 
   return (
-    <div className="pb-6 px-4 bg-white min-h-full">
-      <div className="app-page-top -mx-4 px-4 pt-6 pb-2">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-4">
+    <div className="flex min-h-full flex-col bg-[#f3fcef] text-[#161d16]">
+      <header className="app-page-top sticky top-0 z-50 flex h-16 items-center bg-[#f3fcef] px-4">
+        <div className="flex w-full items-center justify-between">
           <button
             type="button"
             onClick={() => window.history.back()}
-            className="w-9 h-9 rounded-full bg-[#F5F5F7] flex items-center justify-center active:scale-[0.97] transition-all duration-200 ease-out"
+            className="text-[#006e2f] transition-opacity active:scale-95 hover:opacity-80"
+            aria-label="Go back"
           >
-            <ArrowLeft size={18} className="text-gray-600" />
+            <ArrowLeft size={24} strokeWidth={2} />
           </button>
-          <div className="w-9" />
+          <h1 className="text-lg font-semibold tracking-[-0.01em] text-[#161d16]">
+            Leaderboard
+          </h1>
+          <div className="w-6" />
         </div>
+      </header>
 
-        <h1 className="text-[28px] font-bold text-black leading-tight">
-          Leaderboard
-        </h1>
-        <p className="text-sm text-[#6B7280] mb-4">This week · live rankings</p>
-
-        {/* Tab pills */}
-        <div className="flex gap-2 mb-2">
+      <div className="px-4 pb-2">
+        <div className="flex gap-2">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 ease-out active:scale-[0.97] ${
+              className={`flex-1 rounded-xl px-3 py-2 text-sm font-semibold transition-all active:scale-[0.98] ${
                 tab === t.id
-                  ? "bg-[#22C55E] text-white shadow-sm"
-                  : "bg-[#F5F5F7] text-[#6B7280]"
+                  ? "bg-[#22C55E] text-white shadow-[0px_4px_12px_rgba(34,197,94,0.2)]"
+                  : "border border-[#bccbb9]/30 bg-[#edf6ea] text-[#3d4a3d]"
               }`}
             >
               {t.label}
@@ -175,20 +223,31 @@ export default function Leaderboard() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2 }}
+            className="flex flex-1 flex-col"
           >
             {sorted.length === 0 ? (
-              <div className="text-center text-sm text-[#9CA3AF] py-16">
+              <div className="px-4 py-16 text-center text-sm text-[#3d4a3d]">
                 Nothing here yet — go bag some quests 🏅
               </div>
             ) : (
               <>
                 {podium.length > 0 && <Podium podium={podium} />}
 
-                <div className="space-y-1.5 mt-4">
-                  {rest.map((row, i) => (
-                    <RankRow key={row.id} row={row} index={i} />
-                  ))}
-                </div>
+                <main className="flex-1 overflow-y-auto px-4 pb-8 pt-4">
+                  <div className="flex flex-col gap-2">
+                    {rest.map((row, i) => (
+                      <RankRow key={row.id} row={row} index={i} />
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setLocation("/quests")}
+                    className="mt-8 w-full rounded-xl bg-[#22C55E] py-4 text-base font-bold text-white shadow-[0px_4px_12px_rgba(34,197,94,0.2)] transition-all hover:brightness-105 active:scale-[0.98]"
+                  >
+                    Join Active Quest
+                  </button>
+                </main>
               </>
             )}
           </motion.div>
@@ -198,157 +257,205 @@ export default function Leaderboard() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Podium — top 3, #1 raised/centered with a soft glow.
-// ---------------------------------------------------------------------------
 function Podium({ podium }: { podium: Row[] }) {
-  // Render order: 2nd, 1st, 3rd so #1 sits in the middle.
   const order = [podium[1], podium[0], podium[2]].filter(Boolean) as Row[];
 
   return (
-    <div className="flex items-end justify-center gap-3 px-2 pt-6">
-      {order.map((row) => {
-        const first = row.rank === 1;
-        return (
-          <motion.div
-            key={row.id}
-            initial={{ opacity: 0, scale: 0.7, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{
-              delay: (first ? 1 : row.rank === 2 ? 0 : 2) * 0.1,
-              type: "spring",
-              stiffness: 260,
-              damping: 20,
-            }}
-            className={`flex flex-col items-center flex-1 ${first ? "-mt-6" : ""}`}
-          >
-            <div className="relative mb-2">
+    <section className="relative flex flex-col items-center overflow-hidden bg-gradient-to-b from-white to-[#F0FDF4] px-4 pb-4 pt-8">
+      <PodiumSparkles />
+
+      <div className="z-10 flex w-full items-end justify-center gap-1">
+        {order.map((row) => {
+          const first = row.rank === 1;
+          const second = row.rank === 2;
+
+          return (
+            <motion.div
+              key={row.id}
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                delay: (first ? 1 : second ? 0 : 2) * 0.08,
+                type: "spring",
+                stiffness: 260,
+                damping: 22,
+              }}
+              className={`flex flex-1 flex-col items-center ${first ? "-mt-8" : ""}`}
+            >
               {first && (
-                <div className="absolute -inset-2 rounded-full bg-gradient-to-b from-[#DCFCE7] to-[#22C55E]/30 blur-sm" />
+                <Award
+                  size={22}
+                  className="mb-1 fill-yellow-500 text-yellow-500"
+                  aria-hidden
+                />
               )}
-              <div
-                className={`relative ${
-                  first
-                    ? "ring-4 ring-[#22C55E]/40 rounded-full bg-gradient-to-b from-white to-[#DCFCE7] p-0.5"
-                    : ""
-                }`}
-              >
-                <Avatar avatar={row.avatar} size={first ? 76 : 58} />
-              </div>
-              <span
-                className={`absolute -bottom-1 -right-1 flex items-center justify-center rounded-full bg-white shadow-sm ${
-                  first ? "w-8 h-8 text-xl" : "w-6 h-6 text-base"
-                }`}
-              >
-                {MEDALS[row.rank - 1]}
-              </span>
-              {row.isCurrentUser && (
-                <span className="absolute -top-1 -left-1 bg-[#22C55E] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-sm">
-                  You
+
+              <div className="relative mb-3">
+                <Avatar
+                  avatar={row.avatar}
+                  size={first ? 64 : 52}
+                  borderClass={
+                    first
+                      ? "border-[3px] border-[#22C55E] shadow-md"
+                      : second
+                        ? "border-2 border-[#E5E5E5]"
+                        : "border-2 border-[#D4A373]"
+                  }
+                />
+                <span
+                  className={`absolute -bottom-1 -right-1 flex items-center justify-center rounded-full font-bold text-white shadow-sm ${
+                    first
+                      ? "h-6 w-6 bg-[#22C55E] text-xs"
+                      : second
+                        ? "h-5 w-5 bg-[#E5E5E5] text-[10px]"
+                        : "h-5 w-5 bg-[#D4A373] text-[10px]"
+                  }`}
+                >
+                  {row.rank}
                 </span>
-              )}
-            </div>
-            <p
-              className={`font-semibold text-black truncate text-center ${
-                first ? "text-sm max-w-[92px]" : "text-[13px] max-w-[78px]"
-              }`}
-            >
-              {row.name}
-            </p>
-            <p
-              className={`font-bold text-[#22C55E] tabular-nums ${
-                first ? "text-base" : "text-sm"
-              }`}
-            >
-              {row.score.toLocaleString()}
-            </p>
-            {row.streak ? (
-              <p className="text-[11px] text-[#6B7280]">🔥 {row.streak}</p>
-            ) : null}
-          </motion.div>
-        );
-      })}
-    </div>
+                {row.isCurrentUser && (
+                  <span className="absolute -left-1 -top-1 rounded bg-[#22C55E] px-1.5 py-0.5 text-[10px] font-bold leading-none tracking-tight text-white">
+                    YOU
+                  </span>
+                )}
+              </div>
+
+              <div
+                className={`flex w-full flex-col items-center rounded-t-xl shadow-sm ${
+                  first
+                    ? "h-32 justify-start bg-[#22C55E] pt-4 shadow-[0px_4px_12px_rgba(0,0,0,0.08)]"
+                    : second
+                      ? "h-24 justify-start bg-[#caead6] pt-3"
+                      : "h-20 justify-start bg-[#e2ebde] pt-3"
+                }`}
+              >
+                <p
+                  className={`max-w-full truncate px-2 text-base font-medium ${
+                    first ? "font-bold text-white" : second ? "text-[#4e6b5a]" : "text-[#161d16]"
+                  }`}
+                >
+                  {row.name}
+                </p>
+                <p
+                  className={`text-xs font-bold uppercase tracking-[0.05em] ${
+                    first ? "text-white" : second ? "text-[#486554]" : "text-[#3d4a3d]"
+                  }`}
+                >
+                  {formatScore(row.score)} pts
+                </p>
+                {row.streak ? (
+                  <p
+                    className={`mt-0.5 text-[11px] ${
+                      first ? "text-white/90" : "text-[#3d4a3d]"
+                    }`}
+                  >
+                    🔥 {row.streak}
+                  </p>
+                ) : null}
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Ranked row for ranks 4+.
-// ---------------------------------------------------------------------------
 function RankRow({ row, index }: { row: Row; index: number }) {
+  const isYou = row.isCurrentUser;
+
   return (
     <motion.div
-      initial={{ opacity: 0, x: -10 }}
+      initial={{ opacity: 0, x: -8 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ delay: index * 0.03 }}
-      className={`h-16 flex items-center gap-3 px-3 rounded-2xl ${
-        row.isCurrentUser ? "bg-[#DCFCE7] ring-2 ring-[#22C55E]" : "bg-[#F5F5F7]"
+      className={`flex items-center rounded-xl p-3 transition-opacity active:scale-[0.98] ${
+        isYou
+          ? "border border-[#22C55E] bg-[#22C55E]/10 shadow-[0px_2px_8px_rgba(34,197,94,0.1)]"
+          : "border border-[#bccbb9]/30 bg-[#edf6ea] hover:opacity-90"
       }`}
     >
-      <span className="w-6 font-bold text-sm text-[#6B7280] text-center tabular-nums">
+      <span
+        className={`w-8 text-sm font-semibold tabular-nums ${
+          isYou ? "text-[#006e2f]" : "text-[#3d4a3d]"
+        }`}
+      >
         {row.rank}
       </span>
-      <Avatar avatar={row.avatar} size={40} />
-      <div className="flex-1 min-w-0">
-        <p className="font-semibold text-[15px] text-black truncate flex items-center gap-1.5">
-          <span className="truncate">{row.name}</span>
-          {row.isCurrentUser && (
-            <span className="flex-shrink-0 bg-[#22C55E] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-              You
+
+      <div className={isYou ? "mr-3 border-2 border-[#22C55E] rounded-full" : "mr-3"}>
+        <Avatar avatar={row.avatar} size={40} />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p
+            className={`truncate text-base font-medium text-[#161d16] ${
+              isYou ? "font-bold" : ""
+            }`}
+          >
+            {row.name}
+          </p>
+          {isYou && (
+            <span className="shrink-0 rounded bg-[#22C55E] px-1.5 py-0.5 text-[10px] font-bold leading-none tracking-tight text-white">
+              YOU
             </span>
           )}
-        </p>
-        {row.subtitle && (
-          <p className="text-xs text-[#9CA3AF] truncate">{row.subtitle}</p>
+        </div>
+        {row.subtitle && !isYou && (
+          <p className="truncate text-xs text-[#3d4a3d]">{row.subtitle}</p>
         )}
+        {row.streak ? (
+          <p className="text-xs text-[#3d4a3d]">🔥 {row.streak}</p>
+        ) : null}
       </div>
-      {row.streak ? (
-        <span className="text-xs text-[#6B7280] mr-1">🔥 {row.streak}</span>
-      ) : null}
-      <span className="font-bold text-[#22C55E] tabular-nums">
-        {row.score.toLocaleString()}
-      </span>
+
+      <div className="flex items-center gap-1">
+        <span className="text-xs font-bold uppercase tracking-[0.05em] text-[#006e2f]">
+          {formatScore(row.score)}
+        </span>
+        <span className="text-[10px] font-bold uppercase tracking-[0.05em] text-[#3d4a3d]">
+          pts
+        </span>
+      </div>
     </motion.div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Skeleton loading state — mirrors podium + list layout.
-// ---------------------------------------------------------------------------
 function LoadingState() {
   return (
-    <div>
-      <div className="flex items-end justify-center gap-3 px-2 pt-8">
-        {[58, 76, 58].map((size, i) => (
+    <div className="flex-1 px-4 pb-8">
+      <div className="relative flex items-end justify-center gap-1 overflow-hidden bg-gradient-to-b from-white to-[#F0FDF4] px-2 pb-4 pt-10">
+        {[1, 0, 2].map((i) => (
           <div
             key={i}
-            className={`flex flex-col items-center flex-1 ${i === 1 ? "-mt-6" : ""}`}
+            className={`flex flex-1 flex-col items-center ${i === 0 ? "-mt-8" : ""}`}
           >
             <Skeleton
-              className="rounded-full mb-2"
-              style={{ width: size, height: size }}
+              className="mb-3 rounded-full"
+              style={{ width: i === 0 ? 64 : 52, height: i === 0 ? 64 : 52 }}
             />
-            <Skeleton className="h-3 w-14 mb-1 rounded-full" />
-            <Skeleton className="h-3 w-8 rounded-full" />
+            <Skeleton
+              className="w-full rounded-t-xl"
+              style={{ height: i === 0 ? 128 : i === 1 ? 96 : 80 }}
+            />
           </div>
         ))}
       </div>
-      <div className="space-y-1.5 mt-6">
+      <div className="mt-4 flex flex-col gap-2">
         {Array.from({ length: 5 }).map((_, i) => (
           <div
             key={i}
-            className="h-16 flex items-center gap-3 px-3 rounded-2xl bg-[#F5F5F7]"
+            className="flex h-[52px] items-center gap-3 rounded-xl border border-[#bccbb9]/30 bg-[#edf6ea] p-3"
           >
-            <Skeleton className="w-5 h-5 rounded-full" />
-            <Skeleton className="w-10 h-10 rounded-full" />
-            <div className="flex-1 space-y-1.5">
-              <Skeleton className="h-3.5 w-32 rounded-full" />
-              <Skeleton className="h-2.5 w-20 rounded-full" />
-            </div>
-            <Skeleton className="h-4 w-10 rounded-full" />
+            <Skeleton className="h-4 w-6 rounded" />
+            <Skeleton className="h-10 w-10 rounded-full" />
+            <Skeleton className="h-4 flex-1 rounded-full" />
+            <Skeleton className="h-4 w-14 rounded-full" />
           </div>
         ))}
       </div>
+      <Skeleton className="mt-8 h-14 w-full rounded-xl" />
     </div>
   );
 }
