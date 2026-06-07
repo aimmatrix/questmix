@@ -14,7 +14,7 @@ const PROOF_LABELS: Record<ProofUploadProps["questProofType"], string> = {
 };
 
 export interface ProofUploadProps {
-  onImageSelected: (file: File, previewUrl: string) => void;
+  onImageSelected: (file: File, previewUrl: string, imageDataUrl: string) => void;
   questProofType: "photo" | "checkin" | "video" | "group_photo";
   onImageRemoved?: () => void;
 }
@@ -44,8 +44,22 @@ export default function ProofUpload({
       }
       if (previewUrl?.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
       const url = URL.createObjectURL(file);
-      setPreviewUrl(url);
-      onImageSelected(file, url);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const imageDataUrl = reader.result;
+        if (typeof imageDataUrl !== "string") {
+          URL.revokeObjectURL(url);
+          toast.error("Could not read image");
+          return;
+        }
+        setPreviewUrl(url);
+        onImageSelected(file, url, imageDataUrl);
+      };
+      reader.onerror = () => {
+        URL.revokeObjectURL(url);
+        toast.error("Could not read image");
+      };
+      reader.readAsDataURL(file);
     },
     [onImageSelected, previewUrl]
   );

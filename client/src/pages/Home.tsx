@@ -1,348 +1,388 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { CURRENT_USER, MOCK_USERS } from "@/lib/data";
 import {
-  Sparkles,
   Bell,
-  Lock,
-  Globe,
+  ChevronRight,
+  Megaphone,
   Plus,
-  Target,
-  Users,
-  Compass,
+  Search,
+  Frown,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
-
-const MOCK_CHATS = [
-  {
-    id: "gc1",
-    type: "group" as const,
-    name: "London Legends",
-    avatar: "🏆",
-    members: ["Ammad", "Priya", "Marcus", "Zara"],
-    lastMessage: "Priya: Just completed the Tower Bridge quest! 🎉",
-    timestamp: "2m ago",
-    unread: 3,
-    hasActiveQuest: true,
-  },
-  {
-    id: "gc2",
-    type: "group" as const,
-    name: "Karting Crew",
-    avatar: "🏎️",
-    members: ["Ammad", "Kai", "Jamal"],
-    lastMessage: "Kai: Who's free Saturday for TeamSport?",
-    timestamp: "1h ago",
-    unread: 0,
-    hasActiveQuest: true,
-  },
-  {
-    id: "dm1",
-    type: "dm" as const,
-    name: "Priya",
-    avatar: "👩‍🎨",
-    lastMessage: "Did you see the new legendary quest? 👀",
-    timestamp: "3h ago",
-    unread: 1,
-  },
-  {
-    id: "dm2",
-    type: "dm" as const,
-    name: "Marcus",
-    avatar: "🧑‍🏫",
-    lastMessage: "GG on the Wembley quest!",
-    timestamp: "Yesterday",
-    unread: 0,
-  },
-];
-
-const MOCK_COMMUNITIES = [
-  {
-    id: "com1",
-    name: "London Foodies",
-    icon: "🍔",
-    memberCount: 234,
-    tags: ["food", "explore"],
-    activeQuests: 5,
-    description: "Discover the best food spots across London",
-  },
-  {
-    id: "com2",
-    name: "Karting League UK",
-    icon: "🏎️",
-    memberCount: 89,
-    tags: ["karting"],
-    activeQuests: 3,
-    description: "Compete in weekly karting challenges",
-  },
-  {
-    id: "com3",
-    name: "Street Art Hunters",
-    icon: "🎨",
-    memberCount: 156,
-    tags: ["creative", "explore"],
-    activeQuests: 4,
-    description: "Find and document London's best street art",
-  },
-  {
-    id: "com4",
-    name: "5-a-Side Finders",
-    icon: "⚽",
-    memberCount: 312,
-    tags: ["football", "fitness"],
-    activeQuests: 7,
-    description: "Find pickup football games near you",
-  },
-];
-
-const TAG_ICONS: Record<string, string> = {
-  food: "🍔",
-  explore: "🗺️",
-  karting: "🏎️",
-  creative: "🎨",
-  football: "⚽",
-  fitness: "💪",
-};
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/contexts/AuthContext";
+import { getGroups, getMessages, getQuests, getUsers } from "@/lib/api";
+import type { Group, Message, Quest } from "@shared/schema";
 
 type HomeTab = "chats" | "communities";
 
-function memberAvatar(name: string) {
-  return MOCK_USERS.find((u) => u.name === name)?.avatar ?? "👤";
+interface ChatListItem {
+  id: string;
+  type: "group" | "dm";
+  name: string;
+  avatar: string;
+  members?: number;
+  lastMessage: string;
+  timestamp: string;
+  unread: number;
 }
 
-function GroupAvatar({ members, emoji }: { members: string[]; emoji: string }) {
-  const avatars = members.slice(0, 3).map(memberAvatar);
-  return (
-    <div className="relative w-12 h-12 flex-shrink-0">
-      <div className="absolute inset-0 rounded-full bg-[var(--qm-green-light)] flex items-center justify-center text-lg">
-        {emoji}
-      </div>
-      <div className="absolute -bottom-0.5 -right-0.5 flex -space-x-1.5">
-        {avatars.map((av, i) => (
-          <div
-            key={i}
-            className="w-5 h-5 rounded-full bg-white border border-border flex items-center justify-center text-[9px] shadow-sm"
-          >
-            {av}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return "Yesterday";
+}
+
+function lastMessagePreview(msg: Message, users: Map<string, string>): string {
+  const name =
+    msg.senderId === "assistant"
+      ? "QuestBot"
+      : users.get(msg.senderId) ?? "Someone";
+  return `${name}: ${msg.content}`;
 }
 
 export default function Home() {
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<HomeTab>("chats");
+  const [chats, setChats] = useState<ChatListItem[]>([]);
+  const [communities, setCommunities] = useState<Group[]>([]);
+  const [quests, setQuests] = useState<Quest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [communitiesLoading, setCommunitiesLoading] = useState(false);
 
-  const unreadTotal = MOCK_CHATS.reduce((sum, c) => sum + c.unread, 0);
+  useEffect(() => {
+    let alive = true;
+
+    (async () => {
+      setLoading(true);
+      try {
+        const [groups, allQuests, allUsers] = await Promise.all([
+          getGroups("u1"),
+          getQuests().catch(() => [] as Quest[]),
+          getUsers().catch(() => []),
+        ]);
+        const userNames = new Map(allUsers.map((u) => [u.id, u.name]));
+        if (!alive) return;
+
+        setQuests(allQuests);
+        const groupChats = groups.filter((g) => g.type === "group");
+        setCommunities(groups.filter((g) => g.type === "community"));
+
+        const chatItems: ChatListItem[] = await Promise.all(
+          groupChats.map(async (g) => {
+            let lastMessage = g.description ?? "No messages yet";
+            let timestamp = timeAgo(g.createdAt);
+            let unread = 0;
+
+            try {
+              const msgs = await getMessages(g.id);
+              const last = msgs[msgs.length - 1];
+              if (last) {
+                lastMessage = lastMessagePreview(last, userNames);
+                timestamp = timeAgo(last.createdAt);
+              }
+            } catch {
+              /* keep defaults */
+            }
+
+            return {
+              id: g.id,
+              type: "group" as const,
+              name: g.name,
+              avatar: g.avatar ?? "💬",
+              members: g.memberCount,
+              lastMessage,
+              timestamp,
+              unread,
+            };
+          }),
+        );
+
+        if (alive) setChats(chatItems);
+      } catch {
+        if (alive) {
+          toast.error("Failed to load chats");
+          setChats([]);
+          setCommunities([]);
+        }
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "communities" || communities.length > 0) return;
+    setCommunitiesLoading(true);
+    getGroups("u1")
+      .then((groups) => setCommunities(groups.filter((g) => g.type === "community")))
+      .catch(() => {
+        toast.error("Failed to load communities");
+        setCommunities([]);
+      })
+      .finally(() => setCommunitiesLoading(false));
+  }, [activeTab, communities.length]);
+
+  const handleChatClick = (chat: ChatListItem) => {
+    if (chat.type === "group") {
+      setLocation(`/chat/${chat.id}`);
+    } else {
+      setLocation(`/messages/${chat.id}`);
+    }
+  };
+
+  const activeQuestsForCommunity = (community: Group) =>
+    quests.filter((q) => community.interestTags.includes(q.category)).length;
 
   return (
-    <div className="pb-24 px-4 pt-6 relative">
+    <div className="pb-6 px-4 bg-white min-h-full">
+      <div className="app-page-top -mx-4 px-4 pt-5 pb-2 safe-area-top">
       {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex items-center justify-between mb-5"
-      >
-        <div className="flex items-center gap-2">
-          <Sparkles size={22} className="text-[var(--qm-green)]" />
-          <h1 className="text-xl font-bold font-display">QuestMix</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => toast.info("No new notifications")}
-            className="relative p-2 rounded-xl hover:bg-muted transition-spring active:scale-[0.98]"
-          >
-            <Bell size={18} className="text-muted-foreground" />
-            {unreadTotal > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[var(--qm-green)] rounded-full" />
-            )}
-          </button>
-          <div className="bg-[var(--qm-green-light)] text-[var(--qm-green)] px-3 py-1.5 rounded-full text-xs font-semibold font-display">
-            🏆 {CURRENT_USER.score} pts
-          </div>
-        </div>
-      </motion.div>
+      <header className="flex items-center justify-between mb-4">
+        <h1 className="text-xl font-black tracking-tight uppercase text-black">
+          ZYMIX
+        </h1>
+        <button
+          onClick={() => toast.success("Start a new chat!")}
+          className="relative w-9 h-9 rounded-full bg-[#F5F5F7] flex items-center justify-center transition-zymix active:scale-[0.96]"
+          aria-label="New chat"
+        >
+          <Plus size={20} className="text-[#1F2937]" />
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#22C55E] rounded-full" />
+        </button>
+      </header>
 
-      {/* Inline tab switcher */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.05 }}
-        className="flex p-1 bg-muted/60 rounded-xl mb-5"
+      {/* Activity row */}
+      <button
+        onClick={() => toast.info("Activity feed coming soon")}
+        className="flex items-center gap-2 w-full mb-4 transition-zymix active:opacity-70"
       >
+        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#FEF3C7] to-[#DCFCE7] flex items-center justify-center">
+          <Bell size={16} className="text-[#22C55E]" />
+        </div>
+        <span className="flex-1 text-left text-[15px] font-medium text-black">
+          Activity
+        </span>
+        <ChevronRight size={18} className="text-[#9CA3AF]" />
+      </button>
+
+      {/* Score strip — gamified stats for the current user */}
+      {user && (() => {
+        const questScore = user.questScore ?? user.score;
+        const isUrl = /^https?:\/\//.test(user.avatar);
+        const next = user.nextLevelScore || 0;
+        const progress = next > 0 ? Math.min(100, Math.round((questScore / next) * 100)) : 0;
+        return (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            onClick={() => setLocation("/profile")}
+            className="w-full mb-4 p-3 bg-[#DCFCE7] rounded-2xl text-left transition-zymix active:scale-[0.97]"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-xl flex-shrink-0 overflow-hidden">
+                {isUrl ? (
+                  <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                ) : (
+                  <span>{user.avatar}</span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-[15px] text-black truncate">
+                  {user.name}
+                </p>
+                <p className="text-xs text-[#16A34A] font-medium">
+                  {questScore.toLocaleString()} pts · Lvl {user.level}
+                </p>
+              </div>
+              {user.streak > 0 && (
+                <span className="flex items-center gap-1 text-sm font-semibold text-black flex-shrink-0">
+                  🔥 {user.streak}
+                </span>
+              )}
+            </div>
+            {next > 0 && (
+              <div className="mt-2.5 h-1.5 w-full rounded-full bg-white/70 overflow-hidden">
+                <motion.div
+                  className="h-full rounded-full bg-[#22C55E]"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${progress}%` }}
+                  transition={{ duration: 0.5, ease: "easeOut" }}
+                />
+              </div>
+            )}
+          </motion.button>
+        );
+      })()}
+
+      {/* Search bar */}
+      <div className="flex items-center gap-2 w-full h-10 px-4 bg-[#F2F2F2] rounded-full mb-6">
+        <Search size={18} className="text-[#9CA3AF] flex-shrink-0" />
+        <span className="text-[15px] text-[#9CA3AF]">Search</span>
+      </div>
+
+      {/* Tab switcher */}
+      <div className="flex gap-6 mb-4 border-b border-[#F0F0F0]">
         {(["chats", "communities"] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`flex-1 py-2 rounded-lg text-sm font-display font-semibold capitalize transition-spring active:scale-[0.98] ${
+            className={`pb-2.5 text-[15px] capitalize transition-zymix ${
               activeTab === tab
-                ? "bg-white text-foreground shadow-sm"
-                : "text-muted-foreground"
+                ? "font-semibold text-black border-b-2 border-[#22C55E] -mb-px"
+                : "font-normal text-[#6B7280]"
             }`}
           >
             {tab}
           </button>
         ))}
-      </motion.div>
+      </div>
+      </div>
 
       <AnimatePresence mode="wait">
         {activeTab === "chats" ? (
           <motion.div
             key="chats"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="space-y-1"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
           >
-            {/* Private groups hint */}
-            <p className="text-[10px] text-muted-foreground flex items-center gap-1 mb-2 px-1">
-              <Lock size={10} /> Private groups · invite-only
-            </p>
+            {/* Service Notifications */}
+            <button
+              onClick={() => toast.info("Service notifications")}
+              className="flex items-center gap-3 w-full h-[72px] transition-zymix active:opacity-70"
+            >
+              <div className="w-12 h-12 rounded-full bg-[#DCFCE7] flex items-center justify-center flex-shrink-0">
+                <Megaphone size={20} className="text-[#22C55E]" />
+              </div>
+              <span className="flex-1 text-left text-[15px] font-semibold text-black">
+                Service Notifications
+              </span>
+              <ChevronRight size={18} className="text-[#9CA3AF]" />
+            </button>
 
-            {MOCK_CHATS.map((chat, i) => (
-              <motion.div
-                key={chat.id}
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.05 }}
-              >
+            {loading ? (
+              <div className="space-y-4 p-4">
+                <Skeleton className="h-16 w-full rounded-xl" />
+                <Skeleton className="h-16 w-full rounded-xl" />
+                <Skeleton className="h-16 w-full rounded-xl" />
+              </div>
+            ) : chats.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <Frown size={40} className="text-[#9CA3AF] mb-3" />
+                <p className="text-[15px] text-[#6B7280]">
+                  You don&apos;t have any friends yet
+                </p>
+              </div>
+            ) : (
+              chats.map((chat) => (
                 <button
-                  onClick={() => setLocation(`/messages/${chat.id}`)}
-                  className="w-full text-left active:scale-[0.98] transition-spring"
+                  key={chat.id}
+                  onClick={() => handleChatClick(chat)}
+                  className="flex items-center gap-3 w-full h-[72px] transition-zymix active:opacity-70"
                 >
-                  <Card className="p-3 hover:shadow-md transition-spring border-0 shadow-none bg-transparent hover:bg-muted/40">
-                    <div className="flex items-center gap-3">
-                      {chat.type === "group" ? (
-                        <GroupAvatar members={chat.members} emoji={chat.avatar} />
-                      ) : (
-                        <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-xl flex-shrink-0">
-                          {chat.avatar}
-                        </div>
-                      )}
+                  <div
+                    className={`w-12 h-12 flex items-center justify-center text-xl flex-shrink-0 bg-[#F5F5F7] ${
+                      chat.type === "group" ? "rounded-xl" : "rounded-full"
+                    }`}
+                  >
+                    {chat.avatar}
+                  </div>
 
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="font-display font-semibold text-sm truncate">{chat.name}</p>
-                          {chat.type === "group" ? (
-                            <Lock size={11} className="text-muted-foreground flex-shrink-0" />
-                          ) : null}
-                          {"hasActiveQuest" in chat && chat.hasActiveQuest && (
-                            <Target size={11} className="text-[var(--qm-gold)] flex-shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground truncate">{chat.lastMessage}</p>
-                        {chat.type === "group" && (
-                          <p className="text-[10px] text-muted-foreground/70 flex items-center gap-0.5 mt-0.5">
-                            <Users size={9} /> {chat.members.length} members · max 20
-                          </p>
-                        )}
-                      </div>
+                  <div className="flex-1 min-w-0 text-left">
+                    <p className="font-semibold text-[15px] text-black truncate">
+                      {chat.name}
+                    </p>
+                    {chat.type === "group" && chat.members != null && (
+                      <p className="text-xs text-[#9CA3AF]">
+                        {chat.members} members
+                      </p>
+                    )}
+                    <p className="text-sm text-[#6B7280] truncate">
+                      {chat.lastMessage}
+                    </p>
+                  </div>
 
-                      <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                        <span className="text-[10px] text-muted-foreground">{chat.timestamp}</span>
-                        {chat.unread > 0 && (
-                          <span className="min-w-5 h-5 px-1.5 bg-[var(--qm-green)] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                            {chat.unread}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </Card>
+                  <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                    <span className="text-xs text-[#9CA3AF]">
+                      {chat.timestamp}
+                    </span>
+                    {chat.unread > 0 && (
+                      <span className="w-5 h-5 bg-[#EF4444] text-white text-xs font-medium rounded-full flex items-center justify-center">
+                        {chat.unread}
+                      </span>
+                    )}
+                  </div>
                 </button>
-              </motion.div>
-            ))}
+              ))
+            )}
           </motion.div>
         ) : (
           <motion.div
             key="communities"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="space-y-3"
           >
-            <p className="text-[10px] text-muted-foreground flex items-center gap-1 mb-3 px-1">
-              <Globe size={10} /> Public communities · anyone can join
-            </p>
-
-            <div className="space-y-3">
-              {MOCK_COMMUNITIES.map((community, i) => (
-                <motion.div
+            {communitiesLoading ? (
+              <div className="space-y-4 p-4">
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+              </div>
+            ) : communities.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <Frown size={40} className="text-[#9CA3AF] mb-3" />
+                <p className="text-[15px] text-[#6B7280]">
+                  No communities yet
+                </p>
+              </div>
+            ) : (
+              communities.map((community) => (
+                <button
                   key={community.id}
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.05 }}
+                  onClick={() => setLocation(`/community-view/${community.id}`)}
+                  className="flex items-start gap-3 w-full p-4 bg-[#F5F5F7] rounded-2xl text-left transition-zymix active:opacity-80"
                 >
-                  <Card
-                    className="p-4 cursor-pointer hover:shadow-md transition-spring active:scale-[0.98]"
-                    onClick={() => setLocation(`/community-view/${community.id}`)}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-12 h-12 rounded-xl bg-[var(--qm-violet-light)] flex items-center justify-center text-2xl flex-shrink-0">
-                        {community.icon}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <p className="font-display font-semibold text-sm">{community.name}</p>
-                          <Globe size={11} className="text-[var(--qm-violet)] flex-shrink-0" />
-                        </div>
-                        <p className="text-xs text-muted-foreground line-clamp-1 mb-2">
-                          {community.description}
-                        </p>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] text-muted-foreground">
-                            {community.memberCount} members
-                          </span>
-                          <Badge className="bg-[var(--qm-gold-light)] text-[var(--qm-gold)] text-[10px] border-0">
-                            <Target size={9} className="mr-0.5" />
-                            {community.activeQuests} quests
-                          </Badge>
-                        </div>
-                        <div className="flex gap-1.5 mt-2 flex-wrap">
-                          {community.tags.map((tag) => (
-                            <Badge key={tag} variant="outline" className="text-[10px] py-0">
-                              {TAG_ICONS[tag] ?? "🏷️"} {tag}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </Card>
-                </motion.div>
-              ))}
-            </div>
-
-            <Button
-              variant="outline"
-              onClick={() => setLocation("/community")}
-              className="w-full mt-5 active:scale-[0.98] transition-spring"
-            >
-              <Compass size={16} className="mr-2" />
-              Explore Communities
-            </Button>
+                  <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-2xl flex-shrink-0">
+                    {community.avatar ?? "🌐"}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-[16px] text-black">
+                      {community.name}
+                    </p>
+                    <p className="text-[13px] text-[#6B7280] line-clamp-1 mt-0.5">
+                      {community.description}
+                    </p>
+                    <p className="text-xs text-[#9CA3AF] mt-1">
+                      {community.memberCount} members ·{" "}
+                      {activeQuestsForCommunity(community)} quests
+                    </p>
+                  </div>
+                  <ChevronRight
+                    size={18}
+                    className="text-[#9CA3AF] flex-shrink-0 mt-1"
+                  />
+                </button>
+              ))
+            )}
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Floating New Chat FAB */}
-      {activeTab === "chats" && (
-        <motion.button
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ type: "spring", damping: 20, stiffness: 300, delay: 0.2 }}
-          onClick={() => toast.success("Start a new chat with friends!")}
-          className="fixed bottom-[88px] right-[max(1rem,calc(50%-220px))] w-14 h-14 rounded-full bg-[var(--qm-green)] text-white shadow-lg shadow-[var(--qm-green)]/30 flex items-center justify-center z-40 active:scale-[0.95] transition-spring"
-          aria-label="New chat"
-        >
-          <Plus size={24} strokeWidth={2.5} />
-        </motion.button>
-      )}
     </div>
   );
 }

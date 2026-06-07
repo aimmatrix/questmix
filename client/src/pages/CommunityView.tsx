@@ -1,38 +1,28 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useLocation } from "wouter";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import {
   MOCK_USERS,
   MOCK_QUESTS,
-  TIER_CONFIG,
-  type CommunityPost,
-  type QuestTier,
+  CURRENT_USER,
+  CATEGORIES,
 } from "@/lib/data";
+import { getCommunityById, updateGroup } from "@/lib/api";
+import InterestPicker from "@/components/InterestPicker";
 import {
   ArrowLeft,
-  Users,
   Globe,
   UserPlus,
-  UserMinus,
   Heart,
   MessageCircle,
-  Trophy,
-  Medal,
-  ChevronRight,
+  Repeat2,
+  Send,
+  Share2,
+  CheckCircle2,
+  Pencil,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
-
-const TAG_ICONS: Record<string, string> = {
-  food: "🍔",
-  explore: "🗺️",
-  karting: "🏎️",
-  creative: "🎨",
-  football: "⚽",
-  fitness: "💪",
-};
+import type { CommunityDetail, CommunityPost } from "@shared/schema";
 
 const MOCK_COMMUNITIES = [
   {
@@ -85,7 +75,7 @@ const MOCK_COMMUNITIES = [
   },
 ];
 
-const COMMUNITY_FEED: Record<string, CommunityPost[]> = {
+const COMMUNITY_FEED: Record<string, (CommunityPost & { aiVerified?: boolean; reposts?: number })[]> = {
   com1: [
     {
       id: "cf1",
@@ -95,8 +85,10 @@ const COMMUNITY_FEED: Record<string, CommunityPost[]> = {
       caption: "First time trying Ethiopian food — absolutely incredible! 🔥",
       likes: 8,
       comments: 2,
+      reposts: 1,
       timestamp: "6h ago",
       tier: "bronze",
+      aiVerified: true,
     },
     {
       id: "cf2",
@@ -106,8 +98,10 @@ const COMMUNITY_FEED: Record<string, CommunityPost[]> = {
       caption: "3 stalls, 3 cuisines, 1 very full stomach 🍜",
       likes: 19,
       comments: 5,
+      reposts: 3,
       timestamp: "1d ago",
       tier: "silver",
+      aiVerified: true,
     },
   ],
   com2: [
@@ -119,8 +113,10 @@ const COMMUNITY_FEED: Record<string, CommunityPost[]> = {
       caption: "1:23.4 at TeamSport — who's beating that? 🏎️",
       likes: 31,
       comments: 8,
+      reposts: 5,
       timestamp: "1h ago",
       tier: "legendary",
+      aiVerified: true,
     },
   ],
   com3: [
@@ -128,12 +124,14 @@ const COMMUNITY_FEED: Record<string, CommunityPost[]> = {
       id: "cf4",
       author: MOCK_USERS[3],
       questTitle: "Street Art Safari",
-      image: "https://images.unsplash.com/photo-1499781350541-7783f6c6a0c8?w=400&h=300&fit=crop",
+      image: "https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=600",
       caption: "Shoreditch never disappoints! Found some incredible murals today 🎨",
       likes: 24,
       comments: 7,
+      reposts: 2,
       timestamp: "4h ago",
       tier: "gold",
+      aiVerified: true,
     },
   ],
   com4: [
@@ -145,59 +143,122 @@ const COMMUNITY_FEED: Record<string, CommunityPost[]> = {
       caption: "Made it to Wembley with the squad! That arch is massive 🏟️⚽",
       likes: 12,
       comments: 3,
+      reposts: 1,
       timestamp: "2h ago",
       tier: "silver",
+      aiVerified: true,
     },
   ],
 };
 
-type ContentTab = "feed" | "leaderboard";
+type ContentTab = "feed" | "leaderboard" | "members";
 
-const PREVIEW_COUNT = 5;
+function getAuthorHandle(author: { name: string; handle?: string }) {
+  return author.handle ?? `@${author.name.toLowerCase().replace(/\s/g, "_")}`;
+}
 
 export default function CommunityView() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
-  const community = MOCK_COMMUNITIES.find((c) => c.id === id);
+  const fallbackCommunity = MOCK_COMMUNITIES.find((c) => c.id === id);
 
-  const [joined, setJoined] = useState(community?.joinedByDefault ?? false);
+  const [community, setCommunity] = useState<CommunityDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [joined, setJoined] = useState(fallbackCommunity?.joinedByDefault ?? false);
   const [contentTab, setContentTab] = useState<ContentTab>("feed");
   const [likedPosts, setLikedPosts] = useState<Set<string>>(new Set());
+  const [following, setFollowing] = useState<Set<string>>(new Set());
+  const [tags, setTags] = useState<string[]>(fallbackCommunity?.tags ?? []);
+  const [editingTags, setEditingTags] = useState(false);
+  const [tagDraft, setTagDraft] = useState<string[]>(fallbackCommunity?.tags ?? []);
+  const [savingTags, setSavingTags] = useState(false);
 
-  if (!community) {
+  useEffect(() => {
+    let cancelled = false;
+    if (!id) return;
+
+    setLoading(true);
+    getCommunityById(id)
+      .then((detail) => {
+        if (cancelled) return;
+        setCommunity(detail);
+        setTags(detail.tags);
+        setTagDraft(detail.tags);
+        setJoined(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCommunity(null);
+        if (fallbackCommunity) {
+          setTags(fallbackCommunity.tags);
+          setTagDraft(fallbackCommunity.tags);
+          setJoined(fallbackCommunity.joinedByDefault);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, fallbackCommunity]);
+
+  const members = useMemo(() => {
+    if (community) return community.members;
+    return fallbackCommunity
+      ? (fallbackCommunity.memberIds
+          .map((uid) => MOCK_USERS.find((u) => u.id === uid))
+          .filter(Boolean) as typeof MOCK_USERS)
+      : [];
+  }, [community, fallbackCommunity]);
+
+  const feedPosts = useMemo(
+    () => (community ? community.posts : fallbackCommunity ? (COMMUNITY_FEED[fallbackCommunity.id] ?? []) : []),
+    [community, fallbackCommunity],
+  );
+
+  const rankedMembers = useMemo(
+    () => (community ? community.leaderboard : [...members].sort((a, b) => b.score - a.score)),
+    [community, members],
+  );
+
+  const displayCommunity = community ?? fallbackCommunity;
+  const communityIcon = community?.emoji ?? fallbackCommunity?.icon ?? "🌍";
+
+  if (loading) {
     return (
-      <div className="pb-24 px-4 pt-6">
-        <button
-          onClick={() => setLocation("/")}
-          className="flex items-center gap-1 text-sm text-muted-foreground mb-4"
-        >
-          <ArrowLeft size={16} /> Back
-        </button>
-        <p className="text-sm text-muted-foreground">Community not found</p>
+      <div className="pb-24 px-4 pt-6 bg-white">
+        <div className="h-9 w-9 rounded-full bg-[#F5F5F7] mb-4" />
+        <div className="h-32 rounded-2xl bg-[#F5F5F7] mb-4 animate-pulse" />
+        <div className="h-6 w-40 rounded-full bg-[#F5F5F7] mb-3 animate-pulse" />
+        <div className="h-4 w-full rounded-full bg-[#F5F5F7] animate-pulse" />
       </div>
     );
   }
 
-  const members = community.memberIds
-    .map((uid) => MOCK_USERS.find((u) => u.id === uid))
-    .filter(Boolean) as typeof MOCK_USERS;
-
-  const quests = community.questIds
-    .map((qid) => MOCK_QUESTS.find((q) => q.id === qid))
-    .filter(Boolean);
-
-  const feedPosts = COMMUNITY_FEED[community.id] ?? [];
-  const rankedMembers = [...members].sort((a, b) => b.score - a.score);
-  const previewMembers = members.slice(0, PREVIEW_COUNT);
-  const remainingCount = community.memberCount - previewMembers.length;
+  if (!displayCommunity) {
+    return (
+      <div className="pb-24 px-4 pt-6 bg-white">
+        <button
+          type="button"
+          onClick={() => setLocation("/")}
+          className="w-9 h-9 rounded-full bg-[#F5F5F7] flex items-center justify-center mb-4"
+        >
+          <ArrowLeft size={18} className="text-gray-600" />
+        </button>
+        <p className="text-sm text-[#6B7280]">Community not found</p>
+      </div>
+    );
+  }
 
   const toggleJoin = () => {
     setJoined((prev) => {
       if (prev) {
-        toast.info(`Left ${community.name}`);
+        toast.info(`Left ${displayCommunity.name}`);
         return false;
       }
-      toast.success(`Joined ${community.name}! 🎉`);
+      toast.success(`Joined ${displayCommunity.name}! 🎉`);
       return true;
     });
   };
@@ -211,295 +272,343 @@ export default function CommunityView() {
     });
   };
 
+  const tagCats = tags
+    .map((id) => CATEGORIES.find((c) => c.id === id))
+    .filter(Boolean) as (typeof CATEGORIES)[number][];
+
+  const openTagEditor = () => {
+    setTagDraft(tags);
+    setEditingTags(true);
+  };
+
+  const saveTags = async () => {
+    setSavingTags(true);
+    // Optimistic: always reflect the change locally, then sync when an API row exists.
+    setTags(tagDraft);
+    setEditingTags(false);
+    try {
+      const updated = await updateGroup(displayCommunity.id, { interestTags: tagDraft });
+      if (updated?.interestTags) setTags(updated.interestTags);
+      toast.success("Community tags updated ✨");
+    } catch {
+      // Fallback/mock communities may not exist on the server — keep the local edit.
+      toast.success("Community tags updated ✨");
+    } finally {
+      setSavingTags(false);
+    }
+  };
+
+  const tabs: { id: ContentTab; label: string }[] = [
+    { id: "feed", label: "Feed" },
+    { id: "leaderboard", label: "Leaderboard" },
+    { id: "members", label: "Members" },
+  ];
+
   return (
-    <div className="pb-24 px-4 pt-6">
-      <motion.button
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        onClick={() => setLocation("/")}
-        className="flex items-center gap-1 text-sm text-muted-foreground mb-4 active:scale-[0.98] transition-spring"
-      >
-        <ArrowLeft size={16} /> Home
-      </motion.button>
-
+    <div className="pb-24 px-4 pt-4 bg-white min-h-screen">
       {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="text-center mb-5"
-      >
-        <div className="w-20 h-20 rounded-2xl bg-[var(--qm-violet-light)] flex items-center justify-center text-4xl mx-auto mb-3">
-          {community.icon}
-        </div>
-        <div className="flex items-center justify-center gap-1.5 mb-1">
-          <h1 className="text-xl font-bold font-display">{community.name}</h1>
-          <Globe size={16} className="text-[var(--qm-violet)]" />
-        </div>
-        <Badge variant="outline" className="text-[10px]">
-          <Users size={10} className="mr-1" />
-          {community.memberCount.toLocaleString()} members
-        </Badge>
-      </motion.div>
-
-      {/* Join / Leave */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.05 }}
-        className="mb-5"
-      >
-        <Button
-          onClick={toggleJoin}
-          variant={joined ? "outline" : "default"}
-          className={`w-full active:scale-[0.98] transition-spring ${
-            joined
-              ? "border-red-200 text-red-600 hover:bg-red-50"
-              : "bg-[var(--qm-green)] hover:bg-[var(--qm-green)]/90 text-white"
-          }`}
+      <div className="flex items-center justify-between mb-5">
+        <button
+          type="button"
+          onClick={() => setLocation("/")}
+          className="w-9 h-9 rounded-full bg-[#F5F5F7] flex items-center justify-center active:scale-[0.97] transition-all duration-200 ease-out"
         >
-          {joined ? (
-            <>
-              <UserMinus size={16} className="mr-2" /> Leave Community
-            </>
-          ) : (
-            <>
-              <UserPlus size={16} className="mr-2" /> Join Community
-            </>
-          )}
-        </Button>
-      </motion.div>
+          <ArrowLeft size={18} className="text-gray-600" />
+        </button>
+        <h1 className="font-semibold text-[15px] text-black">{displayCommunity.name}</h1>
+        <button
+          type="button"
+          onClick={() => toast.success("Link copied!")}
+          className="w-9 h-9 rounded-full bg-[#F5F5F7] flex items-center justify-center active:scale-[0.97] transition-all duration-200 ease-out"
+        >
+          <Share2 size={18} className="text-gray-600" />
+        </button>
+      </div>
 
-      {/* About */}
-      <motion.section
+      {/* Community info card */}
+      <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.08 }}
         className="mb-5"
       >
-        <h2 className="text-sm font-display font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-          About
-        </h2>
-        <Card className="p-4">
-          <p className="text-sm text-muted-foreground leading-relaxed mb-3">{community.description}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {community.tags.map((tag) => (
-              <Badge key={tag} variant="outline" className="text-[10px]">
-                {TAG_ICONS[tag] ?? "🏷️"} {tag}
-              </Badge>
-            ))}
-          </div>
-        </Card>
-      </motion.section>
-
-      {/* Active Quests */}
-      <motion.section
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="mb-5"
-      >
-        <h2 className="text-sm font-display font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-          Active Quests
-        </h2>
-        <div className="space-y-2">
-          {quests.map((quest, i) => {
-            const tier = TIER_CONFIG[quest!.tier];
-            return (
-              <motion.div
-                key={quest!.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.12 + i * 0.04 }}
-              >
-                <Card
-                  className="p-3 cursor-pointer hover:shadow-md transition-spring active:scale-[0.98]"
-                  onClick={() => setLocation(`/quests/${quest!.id}`)}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-lg flex-shrink-0"
-                      style={{ backgroundColor: tier.bg }}
-                    >
-                      {quest!.icon}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-display font-semibold text-sm truncate">{quest!.title}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">
-                        {quest!.location?.split(",")[0]}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <Badge
-                        className="text-[10px] border-0"
-                        style={{ backgroundColor: tier.bg, color: tier.color }}
-                      >
-                        +{quest!.points}
-                      </Badge>
-                      <ChevronRight size={14} className="text-muted-foreground" />
-                    </div>
-                  </div>
-                </Card>
-              </motion.div>
-            );
-          })}
+        <div className="h-32 rounded-2xl bg-[#F5F5F7] flex items-center justify-center text-5xl mb-4">
+          {communityIcon}
         </div>
-      </motion.section>
+        <h2 className="font-bold text-xl text-black">{displayCommunity.name}</h2>
+        <div className="flex items-center gap-3 mt-2">
+          <span className="text-sm text-[#6B7280]">
+            {displayCommunity.memberCount.toLocaleString()} members
+          </span>
+          <span className="flex items-center gap-1 text-xs bg-green-50 text-[#22C55E] px-2 py-0.5 rounded-full">
+            <Globe size={12} />
+            Open community
+          </span>
+        </div>
+        <p className="text-[#6B7280] text-sm mt-3 leading-relaxed">{displayCommunity.description}</p>
 
-      {/* Members preview */}
-      <motion.section
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.14 }}
-        className="mb-6"
-      >
-        <h2 className="text-sm font-display font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-          Members
-        </h2>
-        <Card className="p-4">
-          <div className="flex items-center gap-1">
-            {previewMembers.map((member) => (
-              <div
-                key={member.id}
-                className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-lg border-2 border-white shadow-sm -ml-1 first:ml-0"
-                title={member.name}
+        {/* Interest tags + edit */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-[#9CA3AF] uppercase tracking-wide">
+              Interests
+            </span>
+            {!editingTags && (
+              <button
+                type="button"
+                onClick={openTagEditor}
+                className="flex items-center gap-1 text-[#22C55E] text-sm font-medium active:scale-[0.97] transition-all duration-200 ease-out"
               >
-                {member.avatar}
-              </div>
-            ))}
-            {remainingCount > 0 && (
-              <div className="w-10 h-10 rounded-full bg-[var(--qm-green-light)] flex items-center justify-center text-[10px] font-display font-semibold text-[var(--qm-green)] border-2 border-white -ml-1">
-                +{remainingCount}
-              </div>
+                <Pencil size={14} />
+                Edit
+              </button>
             )}
           </div>
-          <p className="text-[10px] text-muted-foreground mt-2">
-            {previewMembers.map((m) => m.name).slice(0, 3).join(", ")}
-            {previewMembers.length > 3 ? " and others" : ""}
-          </p>
-        </Card>
-      </motion.section>
 
-      {/* Feed / Leaderboard tabs */}
-      <div className="flex bg-muted/60 rounded-xl p-1 mb-4">
-        {(["feed", "leaderboard"] as const).map((tab) => (
+          <AnimatePresence mode="wait">
+            {editingTags ? (
+              <motion.div
+                key="tag-editor"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                className="bg-[#F5F5F7] rounded-2xl p-4"
+              >
+                <InterestPicker selected={tagDraft} onChange={setTagDraft} />
+                <div className="flex gap-2 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setEditingTags(false)}
+                    disabled={savingTags}
+                    className="flex-1 h-10 rounded-full border border-gray-200 bg-white text-[#6B7280] font-semibold text-sm active:scale-[0.97] transition-all duration-200 ease-out disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveTags()}
+                    disabled={savingTags}
+                    className="flex-1 h-10 rounded-full bg-[#22C55E] text-white font-semibold text-sm active:scale-[0.97] transition-all duration-200 ease-out disabled:opacity-60"
+                  >
+                    {savingTags ? "Saving…" : "Save"}
+                  </button>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="tag-view"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="flex flex-wrap gap-2"
+              >
+                {tagCats.length === 0 ? (
+                  <span className="text-sm text-[#9CA3AF]">No tags yet — tap Edit to add some.</span>
+                ) : (
+                  tagCats.map((cat) => (
+                    <span
+                      key={cat.id}
+                      className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium bg-[#DCFCE7] text-[#16A34A]"
+                    >
+                      <span className="text-base leading-none">{cat.icon}</span>
+                      {cat.name}
+                    </span>
+                  ))
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleJoin}
+          className={`w-full h-11 rounded-full font-semibold mt-4 active:scale-[0.98] transition-all duration-200 ease-out ${
+            joined
+              ? "border border-gray-200 text-[#6B7280] bg-white"
+              : "bg-[#22C55E] text-white"
+          }`}
+        >
+          {joined ? "Joined ✓" : (
+            <>
+              <UserPlus size={16} className="inline mr-1.5 -mt-0.5" />
+              Join
+            </>
+          )}
+        </button>
+      </motion.div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 mb-5 overflow-x-auto scrollbar-hide">
+        {tabs.map((t) => (
           <button
-            key={tab}
-            onClick={() => setContentTab(tab)}
-            className={`flex-1 py-2 rounded-lg text-sm font-display font-semibold capitalize transition-spring active:scale-[0.98] ${
-              contentTab === tab ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"
+            key={t.id}
+            type="button"
+            onClick={() => setContentTab(t.id)}
+            className={`flex-shrink-0 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 ease-out ${
+              contentTab === t.id
+                ? "bg-[#22C55E] text-white"
+                : "bg-[#F5F5F7] text-[#6B7280]"
             }`}
           >
-            {tab}
+            {t.label}
           </button>
         ))}
       </div>
 
       <AnimatePresence mode="wait">
-        {contentTab === "feed" ? (
+        {contentTab === "feed" && (
           <motion.div
             key="feed"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="space-y-3"
           >
             {feedPosts.length === 0 ? (
-              <Card className="p-6 text-center text-sm text-muted-foreground">
-                No posts yet — be the first to share a quest completion!
-              </Card>
+              <p className="text-center text-sm text-[#6B7280] py-8">
+                No posts yet — be the first to share!
+              </p>
             ) : (
               feedPosts.map((post, i) => {
                 const isLiked = likedPosts.has(post.id);
-                const tierConfig = TIER_CONFIG[post.tier as QuestTier];
+                const isSelf = post.author.id === CURRENT_USER.id;
+                const handle = getAuthorHandle(post.author);
+
                 return (
-                  <motion.div
-                    key={post.id}
-                    initial={{ opacity: 0, y: 15 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.05 }}
-                  >
-                    <Card className="p-4">
-                      <div className="flex items-center gap-2 mb-3">
-                        <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center text-sm">
-                          {post.author.avatar}
-                        </div>
-                        <div className="flex-1">
-                          <p className="text-sm font-medium">{post.author.name}</p>
-                          <p className="text-[10px] text-muted-foreground">{post.timestamp}</p>
-                        </div>
-                        <Badge
-                          className="text-[10px] border-0"
-                          style={{ backgroundColor: tierConfig.bg, color: tierConfig.color }}
-                        >
-                          {post.questTitle} ✓
-                        </Badge>
+                  <div key={post.id}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-[#F5F5F7] flex items-center justify-center text-base">
+                        {post.author.avatar}
                       </div>
-                      <p className="text-sm mb-3">{post.caption}</p>
-                      {post.image && (
-                        <div className="rounded-xl overflow-hidden mb-3">
-                          <img src={post.image} alt={post.questTitle} className="w-full h-40 object-cover" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center flex-wrap gap-x-1">
+                          <span className="font-semibold text-[15px] text-black">{post.author.name}</span>
+                          <span className="text-sm text-[#6B7280]">{handle}</span>
+                          <span className="text-sm text-[#9CA3AF]">· {post.timestamp}</span>
                         </div>
-                      )}
-                      <div className="flex items-center gap-4 pt-2 border-t border-border/50">
+                      </div>
+                      {!isSelf && (
                         <button
-                          onClick={() => toggleLike(post.id)}
-                          className={`flex items-center gap-1 text-xs transition-spring ${
-                            isLiked ? "text-red-500" : "text-muted-foreground"
+                          type="button"
+                          onClick={() => setFollowing((p) => {
+                            const n = new Set(p);
+                            if (n.has(post.author.id)) n.delete(post.author.id);
+                            else n.add(post.author.id);
+                            return n;
+                          })}
+                          className={`text-sm px-4 py-1.5 rounded-full font-medium ${
+                            following.has(post.author.id)
+                              ? "bg-[#F5F5F7] text-[#6B7280]"
+                              : "bg-black text-white"
                           }`}
                         >
-                          <Heart size={14} fill={isLiked ? "currentColor" : "none"} />
+                          {following.has(post.author.id) ? "Following" : "Follow"}
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-[15px] leading-relaxed text-black mt-2">{post.caption}</p>
+
+                    {post.aiVerified && (
+                      <span className="inline-flex items-center gap-1 text-xs bg-green-50 text-[#22C55E] px-2 py-0.5 rounded-full mt-2">
+                        <CheckCircle2 size={10} />
+                        AI Verified ✓
+                      </span>
+                    )}
+
+                    {post.image && (
+                      <img
+                        src={post.image}
+                        alt={post.questTitle}
+                        className="w-full rounded-xl mt-3 object-cover max-h-72"
+                      />
+                    )}
+
+                    <div className="flex items-center justify-between mt-3 px-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleLike(post.id)}
+                        className="flex items-center gap-1.5"
+                      >
+                        <Heart
+                          size={20}
+                          className={isLiked ? "text-red-500" : "text-[#6B7280]"}
+                          fill={isLiked ? "currentColor" : "none"}
+                        />
+                        <span className="text-sm text-[#6B7280]">
                           {post.likes + (isLiked ? 1 : 0)}
-                        </button>
-                        <button className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <MessageCircle size={14} /> {post.comments}
-                        </button>
-                      </div>
-                    </Card>
-                  </motion.div>
+                        </span>
+                      </button>
+                      <button type="button" className="flex items-center gap-1.5">
+                        <MessageCircle size={20} className="text-[#6B7280]" />
+                        <span className="text-sm text-[#6B7280]">{post.comments}</span>
+                      </button>
+                      <button type="button" className="flex items-center gap-1.5">
+                        <Repeat2 size={20} className="text-[#6B7280]" />
+                        <span className="text-sm text-[#6B7280]">{post.reposts ?? 0}</span>
+                      </button>
+                      <button type="button" className="flex items-center gap-1.5">
+                        <Send size={20} className="text-[#6B7280]" />
+                      </button>
+                    </div>
+
+                    {i < feedPosts.length - 1 && <div className="h-px bg-gray-100 my-4" />}
+                  </div>
                 );
               })
             )}
           </motion.div>
-        ) : (
+        )}
+
+        {contentTab === "leaderboard" && (
           <motion.div
             key="leaderboard"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="space-y-2"
+            className="space-y-1"
           >
             {rankedMembers.map((member, i) => {
-              const rankIcon = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : null;
+              const isCurrentUser = member.id === CURRENT_USER.id;
               return (
-                <motion.div
+                <div
                   key={member.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.05 }}
+                  className={`h-16 flex items-center gap-3 px-3 rounded-xl ${
+                    isCurrentUser ? "bg-[#DCFCE7]" : ""
+                  }`}
                 >
-                  <Card className={`p-3 flex items-center gap-3 ${i === 0 ? "border-[var(--qm-gold)]/30 bg-[var(--qm-gold-light)]/20" : ""}`}>
-                    <div className="w-8 text-center font-display font-bold text-sm text-muted-foreground">
-                      {rankIcon ?? i + 1}
-                    </div>
-                    <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-lg">
-                      {member.avatar}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-display font-semibold text-sm truncate">{member.name}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {member.questsCompleted} quests completed
-                      </p>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <p className="font-display font-bold text-sm text-[var(--qm-green)]">{member.score}</p>
-                      <p className="text-[9px] text-muted-foreground">pts</p>
-                    </div>
-                    {i === 0 && <Trophy size={16} className="text-[var(--qm-gold)] flex-shrink-0" />}
-                    {i === 1 && <Medal size={16} className="text-muted-foreground flex-shrink-0" />}
-                  </Card>
-                </motion.div>
+                  <span className="w-6 font-bold text-sm text-black text-center">{i + 1}</span>
+                  <div className="w-10 h-10 rounded-full bg-[#F5F5F7] flex items-center justify-center text-lg">
+                    {member.avatar}
+                  </div>
+                  <span className="flex-1 font-semibold text-[15px] text-black truncate">
+                    {member.name}
+                  </span>
+                  <span className="font-bold text-[#22C55E]">{member.score}</span>
+                </div>
               );
             })}
+          </motion.div>
+        )}
+
+        {contentTab === "members" && (
+          <motion.div
+            key="members"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+          >
+            <div className="grid grid-cols-4 gap-4">
+              {members.map((member) => (
+                <div key={member.id} className="flex flex-col items-center gap-2">
+                  <div className="w-14 h-14 rounded-full bg-[#F5F5F7] flex items-center justify-center text-xl">
+                    {member.avatar}
+                  </div>
+                  <span className="text-xs text-black font-medium text-center truncate w-full">
+                    {member.name}
+                  </span>
+                </div>
+              ))}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

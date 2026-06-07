@@ -222,7 +222,8 @@ export default defineConfig({
   },
   server: {
     port: 3000,
-    strictPort: false, // Will find next available port if 3000 is busy
+    // Spotify OAuth accepts loopback IP redirects; keep this port fixed.
+    strictPort: true,
     host: true,
     // Proxy API + uploaded files to the Express backend (see package.json "dev").
     proxy: {

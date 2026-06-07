@@ -14,36 +14,64 @@ import {
 import type {
   LeaderboardEntry,
   CommunityLeaderboardEntry,
+  GroupLeaderboardEntry,
   Team,
 } from "@shared/schema";
 
 export const leaderboardRouter: Router = express.Router();
 
+/** Build the ranked individual leaderboard, flagging today's top scorer. */
+function buildIndividualEntries(): LeaderboardEntry[] {
+  const users = listUsers(); // already score-desc
+  const today = userPointsToday();
+  let topTodayId: string | null = null;
+  let topTodayPts = 0;
+  for (const [uid, pts] of Object.entries(today)) {
+    if (pts > topTodayPts) {
+      topTodayPts = pts;
+      topTodayId = uid;
+    }
+  }
+  return users.map((u, i) => ({
+    ...u,
+    rank: i + 1,
+    isDailyWinner: topTodayId !== null ? u.id === topTodayId : i === 0,
+  }));
+}
+
+// GET /  ->  LeaderboardEntry[]  (root; accepts ?timeframe=weekly|daily|all-time)
+// For the demo all timeframes resolve to the same lifetime ranking; the param is
+// accepted so the client can pass it without error.
+leaderboardRouter.get("/", (_req: Request, res: Response) => {
+  try {
+    res.json(buildIndividualEntries());
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 // GET /individual -> LeaderboardEntry[]
-// listUsers() is already score-desc; rank = index + 1. The daily winner is the
-// user with the most points earned today; if nobody has played today, rank 1.
 leaderboardRouter.get("/individual", (_req: Request, res: Response) => {
   try {
-    const users = listUsers();
-    const today = userPointsToday();
+    res.json(buildIndividualEntries());
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
 
-    // Find the user with the highest points today (if any).
-    let topTodayId: string | null = null;
-    let topTodayPts = 0;
-    for (const [uid, pts] of Object.entries(today)) {
-      if (pts > topTodayPts) {
-        topTodayPts = pts;
-        topTodayId = uid;
-      }
-    }
-
-    const entries: LeaderboardEntry[] = users.map((u, i) => ({
-      ...u,
-      rank: i + 1,
-      isDailyWinner:
-        topTodayId !== null ? u.id === topTodayId : i === 0,
+// GET /groups -> GroupLeaderboardEntry[]  (teams in a leaderboard-friendly shape)
+leaderboardRouter.get("/groups", (_req: Request, res: Response) => {
+  try {
+    recomputeTeamRanks();
+    const teams = listTeams(); // score-desc
+    const entries: GroupLeaderboardEntry[] = teams.map((t, i) => ({
+      id: t.id,
+      name: t.name,
+      memberCount: t.members.length,
+      totalScore: t.totalScore,
+      rank: t.rank || i + 1,
+      streak: t.streak,
     }));
-
     res.json(entries);
   } catch (err) {
     res.status(500).json({ error: String(err) });

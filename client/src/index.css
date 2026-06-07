@@ -40,46 +40,46 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 :root {
-  --radius: 0.75rem;
-  --primary: oklch(0.55 0.18 145);
-  --primary-foreground: oklch(0.99 0 0);
-  --background: oklch(0.985 0.002 100);
-  --foreground: oklch(0.18 0.01 60);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.01 60);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.01 60);
-  --secondary: oklch(0.96 0.01 145);
-  --secondary-foreground: oklch(0.3 0.05 145);
-  --muted: oklch(0.955 0.005 100);
-  --muted-foreground: oklch(0.5 0.01 60);
-  --accent: oklch(0.96 0.01 145);
-  --accent-foreground: oklch(0.25 0.05 145);
-  --destructive: oklch(0.58 0.22 25);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.92 0.005 100);
-  --input: oklch(0.92 0.005 100);
-  --ring: oklch(0.55 0.18 145);
-  --chart-1: oklch(0.7 0.18 145);
-  --chart-2: oklch(0.55 0.18 145);
-  --chart-3: oklch(0.45 0.15 145);
-  --chart-4: oklch(0.7 0.15 80);
-  --chart-5: oklch(0.6 0.2 30);
-  --sidebar: oklch(0.98 0.005 100);
-  --sidebar-foreground: oklch(0.18 0.01 60);
-  --sidebar-primary: oklch(0.55 0.18 145);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.96 0.01 145);
-  --sidebar-accent-foreground: oklch(0.25 0.05 145);
-  --sidebar-border: oklch(0.92 0.005 100);
-  --sidebar-ring: oklch(0.55 0.18 145);
+  --background: #FFFFFF;
+  --foreground: #000000;
+  --card: #F5F5F7;
+  --card-foreground: #000000;
+  --popover: #FFFFFF;
+  --popover-foreground: #000000;
+  --primary: #22C55E;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F5F5F7;
+  --secondary-foreground: #000000;
+  --muted: #F5F5F7;
+  --muted-foreground: #6B7280;
+  --accent: #22C55E;
+  --accent-foreground: #FFFFFF;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --border: #F0F0F0;
+  --input: #F2F2F2;
+  --ring: #22C55E;
+  --radius: 16px;
+  --chart-1: #22C55E;
+  --chart-2: #16A34A;
+  --chart-3: #15803D;
+  --chart-4: #F97316;
+  --chart-5: #EF4444;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #22C55E;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #DCFCE7;
+  --sidebar-accent-foreground: #000000;
+  --sidebar-border: #F0F0F0;
+  --sidebar-ring: #22C55E;
 
-  /* Custom QuestMix tokens */
+  /* Zymix tokens */
   --qm-green: #22C55E;
   --qm-green-light: #DCFCE7;
   --qm-gold: #F59E0B;
@@ -88,6 +88,9 @@
   --qm-violet-light: #EDE9FE;
   --qm-bronze: #CD7F32;
   --qm-silver: #9CA3AF;
+  --qm-orange: #F97316;
+  --qm-bubble-received: #F2F2F2;
+  --qm-surface: #F5F5F7;
 }
 
 @layer base {
@@ -95,11 +98,17 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
-    font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  @media (min-width: 768px) {
+    body {
+      background: #0f0f12;
+    }
   }
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
@@ -139,47 +148,282 @@
     .container {
       padding-left: 2rem;
       padding-right: 2rem;
-      max-width: 480px;
+      max-width: 430px;
     }
   }
 
-  /* Mobile-first: cap width for phone-like experience */
-  .app-shell {
-    max-width: 480px;
-    margin: 0 auto;
+  .simulator-stage {
     min-height: 100dvh;
-    position: relative;
-    overflow-x: hidden;
+    width: 100%;
   }
 
-  /* Quest tier badges */
+  .iphone-device {
+    width: 100%;
+    min-height: 100dvh;
+  }
+
+  .iphone-screen {
+    width: 100%;
+    min-height: 100dvh;
+    position: relative;
+    background: #ffffff;
+  }
+
+  .iphone-dynamic-island,
+  .iphone-home-indicator {
+    display: none;
+    pointer-events: none;
+  }
+
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    max-width: 430px;
+    width: 100%;
+    height: 100dvh;
+    margin: 0 auto;
+    position: relative;
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+
+  .app-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app-page-top {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: #ffffff;
+  }
+
+  .app-bottom-nav {
+    flex-shrink: 0;
+    width: 100%;
+    padding: 8px 16px 16px;
+    background: #ffffff;
+  }
+
+  .chat-screen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: #ffffff;
+  }
+
+  .chat-screen__header {
+    flex-shrink: 0;
+  }
+
+  .chat-screen__messages {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-screen__composer {
+    flex-shrink: 0;
+    background: #ffffff;
+  }
+
+  .app-scroll:has(.chat-screen) {
+    overflow: hidden;
+  }
+
+  .app-shell,
+  .app-shell * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .app-scroll::-webkit-scrollbar,
+  .app-shell *::-webkit-scrollbar {
+    display: none;
+  }
+
+  [data-slot="card"],
+  .zymix-card {
+    background: #F5F5F7;
+    border-radius: 1rem;
+    border: none;
+    box-shadow: none;
+  }
+
   .tier-bronze { color: var(--qm-bronze); }
   .tier-silver { color: var(--qm-silver); }
   .tier-gold { color: var(--qm-gold); }
   .tier-legendary { color: var(--qm-violet); }
 
-  /* Safe area for bottom nav */
   .safe-area-bottom {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  /* Smooth transitions */
-  .transition-spring {
-    transition: all 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .transition-zymix {
+    transition: all 200ms ease-out;
   }
 }
 
-/* Desktop: show a phone-frame shadow */
-@media (min-width: 481px) {
-  .app-shell {
-    box-shadow: 0 0 40px rgba(0,0,0,0.08);
-    border-left: 1px solid rgba(0,0,0,0.04);
-    border-right: 1px solid rgba(0,0,0,0.04);
+@media (min-width: 768px) {
+  .simulator-stage {
+    --iphone-bezel: 7px;
+    --iphone-screen-w: 375px;
+    --iphone-screen-h: 812px;
+    --iphone-outer-w: calc(var(--iphone-screen-w) + var(--iphone-bezel) * 2);
+    --iphone-outer-h: calc(var(--iphone-screen-h) + var(--iphone-bezel) * 2);
+    --iphone-fit-scale: min(
+      0.9,
+      calc((100vw - 48px) / var(--iphone-outer-w)),
+      calc((100dvh - 48px) / var(--iphone-outer-h))
+    );
+    --iphone-safe-top: 44px;
+    --iphone-safe-bottom: 16px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 70% 50% at 50% 0%, rgba(34, 197, 94, 0.15), transparent),
+      linear-gradient(135deg, #0f0f12 0%, #1a1a24 100%);
   }
+
+  .iphone-device {
+    position: relative;
+    flex-shrink: 0;
+    width: var(--iphone-outer-w);
+    height: var(--iphone-outer-h);
+    padding: var(--iphone-bezel);
+    border-radius: 44px;
+    transform: scale(var(--iphone-fit-scale));
+    transform-origin: center center;
+    background: linear-gradient(160deg, #22c55e 0%, #1c1c1e 30%, #101012 70%, #8b5cf6 100%);
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.15),
+      0 0 40px rgba(34, 197, 94, 0.3),
+      0 30px 60px rgba(0, 0, 0, 0.8),
+      inset 0 1px 1px rgba(255, 255, 255, 0.3);
+  }
+
+  .iphone-device::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: 128px;
+    width: 2px;
+    height: 26px;
+    border-radius: 2px 0 0 2px;
+    background: #3a3a3c;
+    box-shadow:
+      0 38px 0 #3a3a3c,
+      0 70px 0 #3a3a3c;
+  }
+
+  .iphone-device::after {
+    content: "";
+    position: absolute;
+    right: -2px;
+    top: 162px;
+    width: 2px;
+    height: 54px;
+    border-radius: 0 2px 2px 0;
+    background: #3a3a3c;
+  }
+
+  .iphone-screen {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border-radius: 36px;
+    overflow: hidden;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    /* Contain fixed overlays (nav, modals) inside the simulated screen */
+    transform: translateZ(0);
+    isolation: isolate;
+  }
+
+  .iphone-dynamic-island {
+    display: block;
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    z-index: 60;
+    width: 96px;
+    height: 26px;
+    transform: translateX(-50%);
+    border-radius: 18px;
+    background: #000000;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  }
+
+  .iphone-home-indicator {
+    display: block;
+    position: absolute;
+    bottom: 5px;
+    left: 50%;
+    z-index: 60;
+    width: 108px;
+    height: 4px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.18);
+  }
+
+  .app-shell {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    box-shadow: none;
+    border: none;
+    padding-top: var(--iphone-safe-top);
+    box-sizing: border-box;
+  }
+
+  .app-bottom-nav {
+    padding-bottom: calc(var(--iphone-safe-bottom) + 8px);
+  }
+
+  /* Pages use 100dvh — inside the frame that breaks layout and clips content */
+  .app-shell .min-h-screen,
+  .app-scroll .min-h-screen,
+  .app-shell .h-\[100dvh\],
+  .app-scroll .h-\[100dvh\] {
+    min-height: 100% !important;
+    height: auto !important;
+  }
+
+  .app-shell .safe-area-top {
+    padding-top: 0 !important;
+  }
+}
+
+html[data-quest-generator-open] .app-bottom-nav {
+  display: none;
 }
 
 @layer utilities {
   .font-display {
-    font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
 }

@@ -1,0 +1,11 @@
+{
+  "summons_count": 2,
+  "commits": 1,
+  "agent_interactions": 5,
+  "tool_switch_events": 7,
+  "manifest_fields_present": 6,
+  "manifest_fields_total": 8,
+  "dims_with_evidence": ["D1", "D2", "D3", "D4", "D5"],
+  "evidence_refs_count": 15,
+  "submitted_before_deadline": false
+}

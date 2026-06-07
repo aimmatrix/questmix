@@ -12,7 +12,7 @@
 //
 // Image handling: validate/complete accept EITHER a multipart upload (field
 // "image", saved to disk -> public URL + data URL for vision) OR a JSON body
-// with { imageUrl }. Every AI call degrades gracefully inside the AI modules,
+// with { image: data URL } / { imageUrl }. Every AI call degrades gracefully inside the AI modules,
 // so these handlers never depend on a live provider. Handlers are wrapped in
 // try/catch returning 500 { error } and 404 { error } for missing entities.
 
@@ -44,6 +44,7 @@ import type {
   GenerateCaptionRequest,
   ValidateProofResponse,
   CompleteQuestResponse,
+  AcceptQuestResponse,
 } from "@shared/schema";
 
 export const questsRouter: Router = express.Router();
@@ -61,8 +62,8 @@ function reqFile(req: Request): { path: string; filename: string } | undefined {
 
 /**
  * Resolve proof image inputs for validate/complete from EITHER a multipart
- * upload (field "image") OR a JSON body { imageUrl }. Returns the public URL to
- * persist and the data URL (when a file was uploaded) for the vision model.
+ * upload (field "image") OR a JSON body { image: data URL } / { imageUrl }.
+ * Returns the public URL to persist and a model-readable image input.
  */
 function resolveProofImage(req: Request): {
   proofImageUrl?: string;
@@ -76,10 +77,18 @@ function resolveProofImage(req: Request): {
       imageDataUrl: fileToDataUrl(file.path),
     };
   }
+  const bodyImage =
+    typeof req.body?.image === "string" && req.body.image.trim()
+      ? String(req.body.image).trim()
+      : undefined;
+  if (bodyImage?.startsWith("data:image/")) {
+    return { imageDataUrl: bodyImage };
+  }
+
   const bodyImageUrl =
     typeof req.body?.imageUrl === "string" && req.body.imageUrl.trim()
       ? String(req.body.imageUrl).trim()
-      : undefined;
+      : bodyImage;
   return { proofImageUrl: bodyImageUrl, imageUrl: bodyImageUrl };
 }
 
@@ -334,6 +343,26 @@ questsRouter.post(
     }
   },
 );
+
+// ---------------------------------------------------------------------------
+// POST /quests/:questId/accept — mark a quest active for the user
+// ---------------------------------------------------------------------------
+questsRouter.post("/:questId/accept", (req: Request, res: Response) => {
+  try {
+    const quest = getQuest(req.params.questId);
+    if (!quest) {
+      res.status(404).json({ error: "Quest not found" });
+      return;
+    }
+    if (quest.status === "available") {
+      setQuestStatus(quest.id, "active");
+    }
+    const payload: AcceptQuestResponse = { success: true, quest: getQuest(quest.id) };
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
 
 // ---------------------------------------------------------------------------
 // GET /quests/:id — fetch one (404 if missing)

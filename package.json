@@ -10,6 +10,8 @@
     "dev:all": "concurrently -k -n client,server -c green,cyan \"pnpm dev:client\" \"pnpm dev:server\"",
     "seed": "tsx server/seed.ts",
     "db:reset": "tsx server/seed.ts --reset",
+    "test": "vitest run",
+    "test:api": "tsx server/smoke-test.ts",
     "build": "vite build && esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
     "start": "NODE_ENV=production node dist/index.js",
     "preview": "vite preview --host",

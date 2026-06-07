@@ -13,6 +13,8 @@ export interface ProviderInfo {
   model: string;
   visionModel: string;
   baseUrl: string;
+  /** Configured fallback provider, if any (e.g. Gemini). */
+  fallback?: { provider: string; model: string; baseUrl: string } | null;
 }
 
 export interface ChatOptions {
@@ -38,41 +40,114 @@ export interface VisionOptions {
 
 // ---------------------------------------------------------------------------
 // Config (read lazily so .env / runtime changes are honored)
+//
+// Two providers can be configured: a PRIMARY (z.ai / any OpenAI-compatible
+// endpoint via AI_*) and an optional GEMINI fallback (GEMINI_*). A request
+// tries the primary first and fails over to Gemini on any error or timeout;
+// only when every configured provider fails do callers drop to their
+// deterministic mock.
 // ---------------------------------------------------------------------------
 const DEFAULT_BASE_URL = "https://api.z.ai/api/paas/v4";
-const DEFAULT_MODEL = "glm-4-flash";
-const DEFAULT_VISION_MODEL = "glm-4v-flash";
+const DEFAULT_MODEL = "glm-4.5-flash";
+const DEFAULT_VISION_MODEL = "glm-4.5v";
+const GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
+const GEMINI_DEFAULT_MODEL = "gemini-2.5-flash";
 
-function cfg() {
+interface ProviderCfg {
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  chatModel: string;
+  visionModel: string;
+  temperature: number;
+  timeoutMs: number;
+  // Provider-specific fields merged into every request body. Used to DISABLE
+  // step-by-step "thinking": GLM-4.5 and Gemini-2.5 are reasoning models, and
+  // with it on the reasoning tokens eat the small per-feature max_tokens caps
+  // (caption=80, chat=220, validate=300), leaving empty/truncated content.
+  extraBody?: Record<string, unknown>;
+}
+
+// Shared knobs apply to every provider in the chain.
+const sharedTemperature = () => Number(process.env.AI_TEMPERATURE ?? "0.8");
+const sharedTimeoutMs = () => Number(process.env.AI_TIMEOUT_MS ?? "30000");
+
+/** Primary provider — z.ai by default, or any OpenAI-compatible endpoint. */
+function primaryCfg(): ProviderCfg {
+  const name = process.env.AI_PROVIDER || "zai";
   const baseUrl = (process.env.AI_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const apiKey =
-    process.env.AI_API_KEY ||
-    process.env.ZAI_API_KEY ||
-    process.env.ZHIPUAI_API_KEY ||
-    process.env.OPENAI_API_KEY ||
-    process.env.OPENROUTER_API_KEY ||
-    process.env.ANTHROPIC_API_KEY ||
-    "";
-  const provider = process.env.AI_PROVIDER || "zai";
-  const model = process.env.AI_MODEL || DEFAULT_MODEL;
-  const visionModel = process.env.AI_VISION_MODEL || DEFAULT_VISION_MODEL;
-  const temperature = Number(process.env.AI_TEMPERATURE ?? "0.8");
-  const timeoutMs = Number(process.env.AI_TIMEOUT_MS ?? "30000");
-  return { baseUrl, apiKey, provider, model, visionModel, temperature, timeoutMs };
+  // GLM-4.5/4.6 take a `thinking` flag; disable it so short capped completions
+  // return content. Only sent for z.ai — other OpenAI-compatible providers
+  // (OpenAI, OpenRouter, …) would reject an unknown field.
+  const isZai = name === "zai" || /z\.ai|bigmodel|zhipu/i.test(baseUrl);
+  return {
+    name,
+    baseUrl,
+    apiKey:
+      process.env.AI_API_KEY ||
+      process.env.ZAI_API_KEY ||
+      process.env.ZHIPU_API_KEY ||
+      process.env.ZHIPUAI_API_KEY ||
+      process.env.GLM_API_KEY ||
+      process.env.OPENAI_API_KEY ||
+      process.env.OPENROUTER_API_KEY ||
+      process.env.ANTHROPIC_API_KEY ||
+      "",
+    chatModel: process.env.AI_MODEL || DEFAULT_MODEL,
+    visionModel: process.env.AI_VISION_MODEL || DEFAULT_VISION_MODEL,
+    temperature: sharedTemperature(),
+    timeoutMs: sharedTimeoutMs(),
+    extraBody: isZai ? { thinking: { type: "disabled" } } : undefined,
+  };
+}
+
+/** Optional Gemini fallback via its OpenAI-compatible endpoint. */
+function geminiCfg(): ProviderCfg | null {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
+  if (!apiKey) return null;
+  const model = process.env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL;
+  return {
+    name: "gemini",
+    baseUrl: (process.env.GEMINI_BASE_URL || GEMINI_DEFAULT_BASE_URL).replace(/\/+$/, ""),
+    apiKey,
+    chatModel: model,
+    // Gemini Flash models are multimodal — reuse the chat model for vision
+    // unless GEMINI_VISION_MODEL overrides it.
+    visionModel: process.env.GEMINI_VISION_MODEL || model,
+    temperature: sharedTemperature(),
+    timeoutMs: sharedTimeoutMs(),
+    // gemini-2.5 is a thinking model; "none" stops reasoning from consuming the
+    // max_tokens budget on short outputs (OpenAI-compat reasoning_effort).
+    extraBody: { reasoning_effort: "none" },
+  };
+}
+
+/** Ordered list of usable providers (those with a key), primary first. */
+function providerChain(): ProviderCfg[] {
+  const chain: ProviderCfg[] = [];
+  const primary = primaryCfg();
+  if (primary.apiKey) chain.push(primary);
+  const gemini = geminiCfg();
+  if (gemini) chain.push(gemini);
+  return chain;
 }
 
 export function isAiConfigured(): boolean {
-  return cfg().apiKey.length > 0;
+  return providerChain().length > 0;
 }
 
 export function providerInfo(): ProviderInfo {
-  const c = cfg();
+  const chain = providerChain();
+  // Show the intended primary even when no key is set (configured=false).
+  const primary = chain[0] ?? primaryCfg();
+  const fb = chain[1] ?? null;
   return {
-    configured: c.apiKey.length > 0,
-    provider: c.provider,
-    model: c.model,
-    visionModel: c.visionModel,
-    baseUrl: c.baseUrl,
+    configured: chain.length > 0,
+    provider: primary.name,
+    model: primary.chatModel,
+    visionModel: primary.visionModel,
+    baseUrl: primary.baseUrl,
+    fallback: fb ? { provider: fb.name, model: fb.chatModel, baseUrl: fb.baseUrl } : null,
   };
 }
 
@@ -84,29 +159,39 @@ interface ChatMessage {
   content: any;
 }
 
-async function callChatCompletions(
-  messages: ChatMessage[],
-  opts: { model: string; json?: boolean; temperature?: number; maxTokens?: number },
-): Promise<string> {
-  const c = cfg();
-  if (!c.apiKey) throw new Error("AI not configured (no API key)");
+interface CallOpts {
+  kind: "chat" | "vision";
+  json?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+  /** Explicit model override; honored for the primary provider only. */
+  modelOverride?: string;
+}
 
+/** One attempt against a single provider. Throws on HTTP error/timeout/empty. */
+async function doRequest(
+  p: ProviderCfg,
+  model: string,
+  messages: ChatMessage[],
+  opts: CallOpts,
+): Promise<string> {
   const body: Record<string, unknown> = {
-    model: opts.model,
+    model,
     messages,
-    temperature: opts.temperature ?? c.temperature,
+    temperature: opts.temperature ?? p.temperature,
   };
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
   if (opts.json) body.response_format = { type: "json_object" };
+  if (p.extraBody) Object.assign(body, p.extraBody);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), c.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), p.timeoutMs);
   try {
-    const res = await fetch(`${c.baseUrl}/chat/completions`, {
+    const res = await fetch(`${p.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${c.apiKey}`,
+        Authorization: `Bearer ${p.apiKey}`,
       },
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -124,6 +209,43 @@ async function callChatCompletions(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Walk the provider chain (primary → Gemini), returning the first success.
+ * Throws the last error only when every configured provider fails — callers
+ * treat that as "fall back to a mock".
+ */
+async function callChatCompletions(
+  messages: ChatMessage[],
+  opts: CallOpts,
+): Promise<string> {
+  const chain = providerChain();
+  if (chain.length === 0) throw new Error("AI not configured (no API key)");
+
+  let lastErr: unknown;
+  for (let i = 0; i < chain.length; i++) {
+    const p = chain[i];
+    const model =
+      i === 0 && opts.modelOverride
+        ? opts.modelOverride
+        : opts.kind === "vision"
+          ? p.visionModel
+          : p.chatModel;
+    try {
+      return await doRequest(p, model, messages, opts);
+    } catch (err) {
+      lastErr = err;
+      const next = chain[i + 1];
+      if (next) {
+        console.warn(
+          `[ai] provider "${p.name}" failed (${String(err).slice(0, 120)}); ` +
+            `falling back to "${next.name}"`,
+        );
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
 // ---------------------------------------------------------------------------
@@ -162,15 +284,15 @@ export function extractJson<T>(raw: string): T {
 // Public helpers
 // ---------------------------------------------------------------------------
 export async function chat(opts: ChatOptions): Promise<string> {
-  const c = cfg();
   const messages: ChatMessage[] = [];
   if (opts.system) messages.push({ role: "system", content: opts.system });
   messages.push({ role: "user", content: opts.user });
   return callChatCompletions(messages, {
-    model: opts.model ?? c.model,
+    kind: "chat",
     json: opts.json,
     temperature: opts.temperature,
     maxTokens: opts.maxTokens,
+    modelOverride: opts.model,
   });
 }
 
@@ -180,7 +302,6 @@ export async function chatJson<T>(opts: ChatOptions): Promise<T> {
 }
 
 export async function vision(opts: VisionOptions): Promise<string> {
-  const c = cfg();
   const url = opts.imageDataUrl || opts.imageUrl;
   if (!url) throw new Error("vision() requires imageUrl or imageDataUrl");
   const messages: ChatMessage[] = [];
@@ -193,10 +314,11 @@ export async function vision(opts: VisionOptions): Promise<string> {
     ],
   });
   return callChatCompletions(messages, {
-    model: opts.model ?? c.visionModel,
+    kind: "vision",
     json: opts.json,
     temperature: opts.temperature,
     maxTokens: opts.maxTokens,
+    modelOverride: opts.model,
   });
 }
 
